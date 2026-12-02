@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+pydantic
+streamlit>=1.46
+requests
+pandas>=2.0
+numpy>=2
+torch>=2.3
+scipy
+pyarrow
+matplotlib
