@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+/*
+  Cabas design tokens. The palette is named after ingredients of the menu:
+  givre (the fridge), aubergine (the ink), basilic (actions), curcuma (what goes in
+  the cabas, prices), piment (allergens and errors).
+  One typeface, Archivo, used at two widths: condensed for the titles and dish names
+  (like the label of a meal box), normal for the text.
+*/
+@theme {
+  --font-sans: "Archivo Variable", "Archivo", ui-sans-serif, system-ui, sans-serif;
+
+  --color-givre: #f2f5f3;
+  --color-papier: #ffffff;
+  --color-encre: #33203a;
+  --color-encre-douce: #5e5064;
+  --color-ligne: #d5ddd8;
+  --color-ligne-forte: #b7c4bc;
+  --color-basilic: #1e6b47;
+  --color-basilic-fonce: #154e34;
+  --color-basilic-clair: #e3f0e8;
+  --color-curcuma: #f4b400;
+  --color-curcuma-clair: #fdf0c4;
+  --color-curcuma-fonce: #8a5f00;
+  --color-piment: #b8322a;
+  --color-piment-clair: #f9e3e0;
+
+  --radius-label: 6px;
+  --radius-control: 10px;
+  --radius-panel: 16px;
+
+  --text-display: 3rem;
+  --text-display--line-height: 0.95;
+}
+
+@utility display {
+  font-stretch: 72%;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 0.98;
+}
+
+@utility condensed {
+  font-stretch: 80%;
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-givre font-sans text-encre antialiased;
+    font-size: 1rem;
+    line-height: 1.55;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-curcuma);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-curcuma-clair);
+  }
+}
+
+/* Rich text written in Wagtail (pages À propos, FAQ...) */
+.prose-cabas {
+  max-width: 68ch;
+}
+.prose-cabas h2,
+.prose-cabas h3 {
+  font-stretch: 80%;
+  font-weight: 750;
+  font-size: 1.3125rem;
+  margin: 2rem 0 0.5rem;
+}
+.prose-cabas p,
+.prose-cabas ul,
+.prose-cabas ol {
+  margin: 0 0 1rem;
+}
+.prose-cabas ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+}
+.prose-cabas ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.prose-cabas li {
+  margin-bottom: 0.5rem;
+}
+.prose-cabas a {
+  color: var(--color-basilic);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The one orchestrated moment of the landing page: the meal boxes drop into the cabas. */
+@keyframes cabas-drop {
+  0% {
+    transform: translateY(-140%) rotate(-8deg);
+    opacity: 0;
+  }
+  70% {
+    transform: translateY(6%) rotate(1deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) rotate(0);
+    opacity: 1;
+  }
+}
+@keyframes slot-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .animate-drop {
+    animation: cabas-drop 520ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+  .animate-pop {
+    animation: slot-pop 260ms ease-out;
+  }
+}
+
+/* Leaflet: keep the map under the sticky bars of the app */
+.leaflet-container {
+  font: inherit;
+  z-index: 0;
+}

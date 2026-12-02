@@ -1,313 +1,262 @@
-# StudEat – Recommender System Project
+# Cabas
 
-Personalized weekly ready-meal box for students within a chosen budget range.
+Application web et mobile qui permet aux étudiants de commander leurs repas de la semaine.
+Les commandes de tous les étudiants sont regroupées et envoyées à un traiteur (prestataire externe),
+qui cuisine en grande quantité. Les étudiants récupèrent leurs plats dans un point de collecte
+ou se les font livrer.
 
-## Team
-
-| Role | Member |
-|---|---|
-| Project Lead | Jade PARRILLA |
-| Data Engineer | Suzy Cassandra EBOBISSE |
-| Lead ML Engineer | Hajar BENLEMQADEM |
-| ML Engineer | Annabelle FAUTRAD |
-| Systems Engineer | Marie NOMO NGAH |
+Projet de fin d'études, ECE Paris, 2026-2027. Le moteur de recommandation reprend la formule de
+notre projet précédent, StudEat (dossier [`studeat/`](studeat/)).
 
 ---
 
-## Quick start (from an empty folder)
+## Ce que fait la V1
 
-**Requirements:** Python 3.10 to 3.12 (3.12 recommended), Git, and a free Kaggle account for the dataset.
+**Étudiant** (appli web, PWA installable, appli Android / iOS)
 
-All commands are run from the project root.
+- Compte réutilisable : inscription, connexion, mot de passe oublié.
+- Profil rempli une fois : régime, allergies (les 14 allergènes réglementaires), goûts, budget
+  par semaine, nombre de repas, point de collecte ou adresse de livraison.
+- Menu de la semaine classé pour lui, avec la raison de chaque recommandation
+  (« Vous aimez : poulet, riz », « Vous l'avez noté 5/5 »). Les plats incompatibles avec son
+  régime ou ses allergies sont écartés et ne peuvent pas être commandés.
+- Bouton « Composer ma semaine » : remplit le cabas avec les meilleurs plats, dans son budget.
+- Commande avant la date limite, modifiable ou annulable jusque-là. Point de collecte ou livraison
+  à domicile (avec frais).
+- Historique des commandes avec suivi, notes des plats reçus (elles améliorent les
+  recommandations suivantes) et « Signaler un problème ».
 
-### 1. Clone the repository (once)
+**Prestataire** (espace dans l'appli)
 
-```bash
-git clone https://github.com/Jachriso/StudEat-Recommender-System-project.git
-cd StudEat-Recommender-System-project
+- Commande groupée de chaque semaine : portions par plat et par point de collecte, liste de remise
+  des sacs, exports CSV (bon de production, liste de remise).
+
+**Administrateur** (back-office Wagtail, `/cms/`)
+
+- Tableau de bord de la semaine : commandes, portions, montant, production par plat, liste de
+  remise, exports CSV, plats sous 3/5, signalements à traiter.
+- Gestion des menus de la semaine, plats, prestataires, points de collecte, commandes (filtres,
+  export), étudiants inscrits et comptes, signalements, notes.
+- Pages éditoriales (À propos, FAQ, mentions légales) avec brouillons et historique, affichées
+  dans l'appli.
+
+Le paiement se fait à la remise dans cette V1. Le paiement par carte (Stripe) est prévu : les
+commandes ont déjà un statut de paiement et une référence de paiement.
+
+---
+
+## Architecture
+
+Stack retenue en septembre (document « Décisions projet Cabas »), adaptée au modèle avec prestataire.
+
+```
+  Appli web (React + Vite, PWA)          Appli mobile (même build React, Capacitor)
+            │  cookie de session + CSRF             │  jeton X-Session-Token
+            └──────────────────┬────────────────────┘
+                               ▼
+        Django + Django REST Framework (API JSON, schéma OpenAPI)
+        django-allauth headless (comptes)  ·  Wagtail (back-office /cms/)
+                               │
+                               ▼
+               PostgreSQL (SQLite possible en local)
 ```
 
-### 2. Create and activate a virtual environment (once)
+| Brique | Choix |
+|---|---|
+| API | Django 5.2 LTS, Django REST Framework, drf-spectacular (OpenAPI) |
+| Comptes | django-allauth en mode headless : session pour le web, jeton pour l'appli mobile |
+| Back-office et contenus | Wagtail 8 |
+| Base de données | PostgreSQL (Docker), SQLite par défaut pour démarrer sans rien installer |
+| Front | React 19, Vite, TypeScript, TanStack Query, React Router, Tailwind CSS 4, composants façon shadcn/ui |
+| Client d'API | Types TypeScript générés depuis le schéma OpenAPI (`openapi-typescript` + `openapi-fetch`) |
+| Carte et adresses | Leaflet + OpenStreetMap, API Adresse de la Géoplateforme (IGN) |
+| Mobile | PWA installable, et Capacitor pour Android / iOS |
 
-The virtual environment keeps the project's libraries separate from the rest of your computer.
+Règle conservée : le front est 100 % statique, tout passe par l'API Django.
 
-```bash
+---
+
+## Démarrage rapide
+
+Prérequis : **Python 3.12**, **Node.js** en version LTS (26 ou 24 ; 22.22 minimum), Git. Docker Desktop seulement
+pour PostgreSQL (facultatif).
+
+### 1. Backend (terminal 1)
+
+```powershell
+cd backend
 python -m venv .venv
-
-# Windows Activation 
-.\.venv\Scripts\Activate.ps1
-
-# MacOS / Linux Activation 
-source .venv/bin/activate
-```
-
-### 3. Install the dependencies (once)
-
-```bash
-python -m pip install --upgrade pip
+.\.venv\Scripts\Activate.ps1          # macOS / Linux : source .venv/bin/activate
 python -m pip install -r requirements.txt
+python manage.py migrate
+python manage.py seed_demo            # données de démonstration
+python manage.py runserver
 ```
 
-> Always use `python -m pip` rather than `pip`: it installs into the active virtual environment.
+### 2. Frontend (terminal 2)
 
-### 4. Download the datasets (once)
-
-The raw data files are not versioned. Put them in `data/raw/`.
-
-**Food.com Recipes and Interactions (Kaggle)** — required: `RAW_recipes.csv` and `RAW_interactions.csv`
-
-1. Go to [https://www.kaggle.com/datasets/shuyangli94/food-com-recipes-and-user-interactions](https://www.kaggle.com/datasets/shuyangli94/food-com-recipes-and-user-interactions)
-2. Click **Download** (the main button — not "selected columns")
-3. Extract the zip and copy the two CSV files into `data/raw/`
-
-**Open Food Facts Prices** — required: `prices.parquet`. Used as the primary price source; the static fallback only covers ingredients not found in this file.
-
-```bash
-# macOS / Linux
-curl -L "https://www.data.gouv.fr/api/1/datasets/r/49716ed5-aacf-4692-8b2d-3cc6d15bf1d1" -o data/raw/prices.parquet
-
-# Windows PowerShell (note: curl.exe, not curl)
-curl.exe -L "https://www.data.gouv.fr/api/1/datasets/r/49716ed5-aacf-4692-8b2d-3cc6d15bf1d1" -o data/raw/prices.parquet
+```powershell
+cd frontend
+npm install
+npm run dev
 ```
 
-### 5. Run the data pipeline (once)
+Ouvrir **http://localhost:5173**. En développement, Vite transmet `/api` et `/_allauth` à Django :
+le navigateur ne voit qu'une seule adresse.
 
-```bash
-python src/data_pipeline.py
-```
+| Adresse | Contenu |
+|---|---|
+| http://localhost:5173 | L'appli (étudiant, prestataire) |
+| http://localhost:8000/cms/ | Back-office Wagtail (administrateurs) |
+| http://localhost:8000/api/docs/ | Documentation interactive de l'API |
 
-Steps: recipe filtering, temporal split 70/15/15, deduplication by name (train scores only), k-core filtering on the training split only, price estimation.
-Outputs: `data/studeat.db` (SQLite, with the recipe catalogue used by the API) and `data/processed/{recipes,interactions,train,val,test}.csv`.
+### Comptes de démonstration
 
-### 6. Run the app
+Créés par `python manage.py seed_demo`, tous avec le mot de passe `cabas-demo-2026`
+(modifiable avec `--password` ou la variable `CABAS_DEMO_PASSWORD`).
 
-The trained model is provided in the repository (`models/embeddings.npz`), so **no training is needed** to run the app.
-
-Open **two terminals** and activate the virtual environment in each of them.
-
-```bash
-# Terminal 1 — API: http://127.0.0.1:8000/docs
-python -m uvicorn api.main:app --reload
-
-# Terminal 2 — interface: http://127.0.0.1:8501
-python -m streamlit run app/app.py
-```
-
----
-
-## Results
-
-Final benchmark on the temporal test split (1,434 students), written by `src/run_benchmark.py` to
-[`reports/results_final.md`](reports/results_final.md). Every row uses the shared harness `src/evaluation.py`:
-full-catalogue ranking, meals already rated in training masked, positives = ratings ≥ 4.
-
-| Model | Val NDCG@10 | Test NDCG@10 | Test Recall@20 | Unwanted-meal rate |
-|---|---|---|---|---|
-| Random (5 seeds) | 0.0010 ± 0.0004 | 0.0009 ± 0.0005 | 0.0027 ± 0.0010 | n/a |
-| Most-Popular | 0.0375 | 0.0350 | 0.0838 | n/a |
-| LightGCN (3 seeds) | 0.0379 ± 0.0002 | 0.0346 ± 0.0004 | 0.0869 ± 0.0017 | n/a |
-| NLGCL (3 seeds) | 0.0401 ± 0.0004 | 0.0326 ± 0.0011 | 0.0803 ± 0.0046 | n/a |
-| NLGCL fold-in (app score), no risk control | 0.0364 | 0.0321 | 0.0751 | 2.18 % |
-| NLGCL fold-in (app score) + risk control (α = 0.015) | 0.0364 | 0.0321 | 0.0751 | 1.95 % |
-
-± = sample standard deviation over seeds. "Unwanted" = a meal in the top 10 that the student rated 2 or less.
-
-**How to read it**
-
-- **Model choice.** NLGCL is the best model on validation (0.0401 vs 0.0379 for LightGCN), so it is the model
-  used by the app. The test split is read once and reported as it is.
-- **Popularity is hard to beat.** On the test period, LightGCN and Most-Popular are within noise of each other
-  and NLGCL is slightly lower. The data is very sparse (median of 5 ratings per student, temporal split),
-  so popularity is a strong signal.
-- **App score.** The app ranks meals with 0.7 × cosine + 0.3 × popularity on fold-in vectors
-  (`src/scoring.py`). It keeps about 90 % of the validation NDCG@10 of the learned vectors, and the box
-  changes after the student's ratings.
-- **Risk control.** The threshold is calibrated on validation with the same fold-in and score as the app
-  (`configs/risk_threshold.json`, α = 0.015). On test, unwanted meals drop from 2.18 % to 1.95 % with no loss
-  of accuracy. The test rate stays above α because the base risk is higher on the test period (2.18 % vs
-  1.80 % on validation): the guarantee assumes data like the calibration set, and our split is temporal.
-  NDCG@10 and Recall@20 are the same with and without risk control: on the full-catalogue ranking, the
-  top 10 always scores above the threshold (t = 0.20), so no slot is replaced. The unwanted rate is
-  measured like the calibration, on the meals each test student actually rated (12.7 % of them replaced).
-- **Latency** of `/recommend` is measured by `scripts/measure_latency.py` (see `reports/latency.md`).
-
----
-
-## Retrain the model (optional)
-
-Not needed to run the app. Requires steps 1 to 5. Training runs on CPU (about 30–50 s per epoch for NLGCL), with early stopping on validation NDCG@10.
-
-```bash
-# Quick check that the model runs (synthetic data, a few seconds)
-python src/test_forward.py
-
-# Train NLGCL (hyperparameters in configs/nlgcl.json)
-python src/train.py --config configs/nlgcl.json
-
-# Ablation: same model without the contrastive loss (= LightGCN)
-python src/train.py --config configs/lightgcn.json
-
-# Loss curves from the training history
-python src/plot_history.py models/nlgcl_history.csv
-
-# Baselines (Random, Most-Popular) with the shared evaluation harness
-python src/run_baselines.py
-
-# Risk control: conformal calibration of the replacement threshold on validation
-# (fold-in vectors + app score, alpha = 0.015), writes configs/risk_threshold.json (versioned)
-python src/risk_control.py --foldin
-
-# Final benchmark: every model over 3 seeds + baselines + the app model with and without
-# risk control, all with the shared harness (writes reports/results_final.md;
-# about 30 to 60 min on CPU, with early stopping). Checkpoints are not versioned,
-# so the first run must train.
-python src/run_benchmark.py
-# Re-evaluate the checkpoints already in models/benchmark/ without retraining
-python src/run_benchmark.py --skip-train
-
-# Risk-control rows only, without the other models (writes reports/risk_rows.json)
-python src/risk_eval.py
-
-# Optional training options (off by default; they did not help in our tuning)
-#   --mask-dup     mask duplicate ids as false negatives in the InfoNCE loss
-#   --neg-alpha A  sample negatives proportionally to popularity^A (0 = uniform)
-python src/train.py --config configs/nlgcl.json --lambda-cl 0.01 --neg-alpha 0.5 --mask-dup
-
-# Blend of the model score with item popularity (weight w chosen on validation, test read once)
-python src/eval_blend.py --ckpt models/benchmark/nlgcl_s0.pt models/benchmark/nlgcl_s1.pt models/benchmark/nlgcl_s2.pt
-
-# Cosine + popularity score on fold-in vectors (API); w is chosen on validation (best NDCG@10, or a product choice read on the validation table), test is read once
-python src/eval_cosine.py --ckpt models/benchmark/nlgcl_s0.pt models/benchmark/nlgcl_s1.pt models/benchmark/nlgcl_s2.pt
-
-# Results by user-activity level
-python src/eval_by_activity.py --ckpt models/nlgcl.pt
-
-# Export the embeddings used by the API (replaces models/embeddings.npz)
-python src/export_embeddings.py --ckpt models/nlgcl.pt
-
-# After exporting new embeddings, recalibrate the risk threshold (it is only valid for the embeddings it was calibrated on)
-python src/risk_control.py --foldin
-```
-
-Each run writes to `models/`: the checkpoint (`.pt`), the per-epoch history (`_history.csv`) and the results (`_results.json`). These files are not versioned; only `models/embeddings.npz` is. Command-line options override the config file, e.g. `--epochs 10`.
-
----
-
-## Project structure
-
-```
-api/
-  catalogue.py          Meal catalogue built from the Food.com recipes (diets, allergens, prices)
-  main.py               FastAPI backend (endpoints, hard filters, predict() via api/model.py)
-  mock_data.py          Mock meal catalogue (fallback when the pipeline has not been run)
-  model.py              Ranking for the API (fold-in, popularity fallback, risk control)
-.streamlit/
-  config.toml           Streamlit theme (StudEat colours and font)
-app/
-  app.py                Streamlit interface (sign-up, weekly box, meal rating)
-configs/
-  lightgcn.json         Same configuration without the contrastive loss
-  nlgcl.json            Hyperparameters of NLGCL
-  risk_threshold.json   Calibrated risk threshold (alpha = 1.5%)
-data/
-  processed/            CSV outputs of the data pipeline (not versioned)
-  raw/                  Raw datasets (not versioned, see step 4)
-  studeat.db            SQLite database (not versioned)
-models/
-  embeddings.npz        Trained embeddings used by the API (versioned)
-                        Checkpoints and histories (not versioned)
-reports/
-  figures/              Training curves used in the reports
-  posters/              The 3 StudEat posters (PNG + A3 PDF)
-  latency.md            Latency of /recommend (scripts/measure_latency.py)
-  results_final.md      Final benchmark table (+ results_final.json)
-  risk_rows.json        Risk-control rows alone (src/risk_eval.py)
-scripts/
-  measure_latency.py    Latency test of the API over HTTP
-src/
-  baselines.py          Random and Most-Popular baselines (MLE-Ops version)
-  data_pipeline.py      Data pipeline
-  eval_blend.py         Blend of the model score with popularity (weight chosen on validation)
-  eval_by_activity.py   Results by user-activity level
-  eval_cosine.py        Cosine + popularity score on fold-in vectors (API score)
-  eval_popularity.py    Popularity baseline (MLE-Core version)
-  evaluation.py         Shared evaluation harness (NDCG@10, Recall@20) used for all models
-  export_embeddings.py  Export of the trained embeddings
-  model_nlgcl.py        NLGCL / LightGCN model
-  pipeline_config.py    Static configuration of the pipeline
-  plot_history.py       Training curves
-  recommender.py        Recommender used by the API (popularity fallback for new students)
-  risk_control.py       Conformal calibration of the risk threshold
-  risk_data_check.py    Share of unwanted ratings (<= 2) per split
-  risk_eval.py          Risk control on test: rows with and without it (used by run_benchmark.py)
-  run_baselines.py      Random and Most-Popular baselines with the shared harness
-  run_benchmark.py      Final benchmark: all models over 3 seeds + risk-control rows, one results table
-  scoring.py            App score (0.7 x cosine + 0.3 x popularity), shared with the calibration
-  seed_test_data.py     Synthetic test students and ratings
-  test_forward.py       Quick model check on synthetic data
-  train.py              Training and evaluation (NDCG@10, Recall@20)
-README.md
-requirements.txt
-```
-
-## API endpoints
-
-| Method | Endpoint | Description |
+| Profil | E-mail | Où se connecter |
 |---|---|---|
-| GET | `/health` | API status and catalogue size |
-| GET | `/options` | Allowed diets and allergens |
-| POST | `/profile` | Create a student profile, returns `user_id` |
-| GET | `/profile/{user_id}` | Read a profile |
-| GET | `/recommend/{user_id}` | Weekly box: meals, total price, budget check |
-| POST | `/log_interaction` | Save a meal rating (1 to 5 stars) with a timestamp |
-| GET | `/interactions/{user_id}` | Ratings given by a student |
+| Étudiant | `etudiant@cabas.local` | l'appli |
+| Prestataire | `prestataire@cabas.local` | l'appli, onglet « Prestataire » |
+| Administrateur | `admin@cabas.local` | `/cms/` (et l'appli) |
 
-## App data (SQLite)
+La démo contient 14 plats, 4 points de collecte fictifs, un menu ouvert, deux semaines passées
+(avec commandes et notes de 24 étudiants fictifs) et un menu en brouillon.
+`python manage.py seed_demo --reset` efface les données métier et recrée la démo.
 
-The API stores student data in two tables of `data/studeat.db`, created automatically at startup:
+### Avec PostgreSQL
 
-| Table | Content |
+```powershell
+docker compose up -d db               # depuis la racine du dépôt
+copy backend\.env.example backend\.env
+```
+
+Dans `backend/.env`, décommenter `DATABASE_URL=postgres://cabas:cabas@localhost:5432/cabas`, puis
+relancer `python manage.py migrate` et `python manage.py seed_demo`.
+
+### Si Windows bloque une commande
+
+| Problème | Solution |
 |---|---|
-| `app_users` | Student profiles (diet, allergies, budget range, meals per week) |
-| `app_ratings` | Meal ratings given in the app (user_id, meal_id, rating, timestamp) |
-
-These tables are kept separate from the Food.com tables (`recipes`, `interactions`, `interactions_train`, ...), so that app data never mixes with the training data and is not erased when the data pipeline is run again.
-
-## Test data (end-to-end testing)
-
-To test the full chain without a real rating campaign, insert synthetic students and ratings:
-
-```bash
-# Insert 8 test students (all diets/allergens covered) and 69 ratings
-python src/seed_test_data.py
-
-# Then call GET http://127.0.0.1:8000/recommend/{user_id}
-# with the user_id printed by the script (e.g. TEST_Alice: vegetarian, gluten-free)
-
-# Remove all test data when done
-python src/seed_test_data.py --clean
-```
-
-Test students are prefixed with `TEST_`. These ratings are synthetic: they must not be used for training or reported as real results.
-
-## Model interface (agreed with MLE-Core / MLE-Ops)
-
-```python
-predict(user_id, budget_min, budget_max, allergies, diet, k=10) -> list[dict]  # each meal with a "score"
-```
-
-Hard filters (allergies, diet) and budget checks are applied by rules in the API; the model only ranks the remaining meals.
+| `Activate.ps1` : « l'exécution de scripts est désactivée » | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, une seule fois |
+| `pip` tente de compiler un paquet et échoue | Utiliser Python 3.12 : `py -3.12 -m venv .venv` |
+| La page affiche « Le menu ne s'est pas chargé » | Django n'est pas lancé : terminal 1, `python manage.py runserver` |
+| Le menu est vide | Lancer `python manage.py seed_demo`, ou publier un menu dans `/cms/` |
 
 ---
 
-## Troubleshooting
+## Appli mobile (Android / iOS)
 
-| Problem | Solution |
-|---|---|
-| Windows: `.venv\Scripts\Activate.ps1` "cannot load module" | Add `.\` in front: `.\.venv\Scripts\Activate.ps1` |
-| Windows: "running scripts is disabled on this system" | Run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
-| Windows: `pip.exe` blocked by an application control policy | Use `python -m pip ...` instead of `pip ...` |
-| `pip` tries to compile numpy and fails ("Unknown compiler") | Your Python version is not supported by a dependency: use Python 3.12 (`py -3.12 -m venv .venv` on Windows) |
-| Pipeline: `pyarrow` DLL blocked (Windows Smart App Control) | `python -m pip install fastparquet`, or remove `data/raw/prices.parquet` to use the static prices |
-| Streamlit: "API not reachable" | Start the API first (Terminal 1), with the virtual environment activated |
-| The app shows only 30 meals | The pipeline has not been run: the API falls back to the mock catalogue (step 5) |
+La PWA s'installe déjà depuis le navigateur du téléphone (« Ajouter à l'écran d'accueil »).
+Pour une vraie appli, Capacitor emballe le même build React :
+
+```powershell
+cd frontend
+npm run cap:sync                      # build du front en mode mobile (dossier dist/)
+npx cap add android                   # une seule fois : crée le projet Android (dossier android/)
+npm run cap:sync                      # à refaire après chaque changement du front
+npm run cap:android                   # ouvre Android Studio, puis Run sur un émulateur
+```
+
+Android Studio est requis (iOS : un Mac avec Xcode, `npm install @capacitor/ios@^8` puis
+`npx cap add ios`). En développement, Django répond en http : après `npx cap add android`, ajouter
+`android:usesCleartextTraffic="true"` dans la balise `<application>` de
+`android/app/src/main/AndroidManifest.xml`.
+
+L'appli appelle Django sur `http://10.0.2.2:8000`, l'adresse de l'ordinateur vue depuis l'émulateur
+Android. Pour un vrai téléphone sur le même Wi-Fi, créer `frontend/.env.mobile` avec la ligne
+`VITE_API_URL=http://<IP de l'ordinateur>:8000`, lancer `python manage.py runserver 0.0.0.0:8000`
+et ajouter cette IP à `DJANGO_ALLOWED_HOSTS` dans `backend/.env`. L'appli mobile s'authentifie avec un jeton de session
+allauth (`X-Session-Token`), sans cookie.
+
+---
+
+## La recommandation
+
+Le modèle NLGCL de StudEat avait appris sur 200 000 recettes Food.com. Cabas propose 8 à 15 plats
+par semaine et n'a aucune note au démarrage : un modèle collaboratif n'aurait rien à apprendre.
+On garde donc la formule de score de StudEat et on la calcule sur les goûts des plats
+(recommandation par le contenu), ce qui marche dès le premier étudiant :
+
+```
+score = 0,7 × cosinus(vecteur étudiant, vecteur plat) + 0,3 × popularité du plat
+```
+
+- vecteur plat : ses goûts (riz, épicé, cuisine indienne...) ;
+- vecteur étudiant : les goûts cochés dans son profil, plus la moyenne des plats notés 4-5, moins
+  la moitié de la moyenne des plats notés 1-2 (le « fold-in » de StudEat) ;
+- popularité : portions commandées sur 8 semaines et notes, en log puis ramenée entre 0 et 1 ;
+- règles d'abord : régime et allergies excluent un plat ; ensuite -0,15 au-dessus du budget par
+  repas, -0,30 pour un plat noté 1-2, +0,10 pour un plat noté 4-5 ;
+- nouvel étudiant sans goût ni note : popularité seule.
+
+Code : [`backend/reco/engine.py`](backend/reco/engine.py), tests : `backend/reco/tests.py`.
+Quand Cabas aura quelques milliers de notes, le modèle collaboratif de StudEat pourra remplacer la
+partie cosinus, avec la même formule.
+
+---
+
+## Tests et vérifications
+
+```powershell
+cd backend
+python manage.py test                 # 30 tests : API, règles de commande, recommandation, back-office
+
+cd frontend
+npm run lint
+npm run build                         # vérifie aussi les types TypeScript
+```
+
+Intégration continue : `ci/github-actions.yml` lance ces vérifications sur GitHub Actions à chaque
+push, avec PostgreSQL. Pour l'activer, copier ce fichier dans `.github/workflows/ci.yml`.
+
+### Après une modification de l'API
+
+Le front utilise des types générés depuis le schéma de l'API. Après un changement de modèle,
+serializer ou vue :
+
+```powershell
+cd backend
+python manage.py makemigrations       # si un modèle a changé
+python manage.py spectacular --file schema.yml
+cd ..\frontend
+npm run gen:api                       # régénère src/api/schema.d.ts
+```
+
+---
+
+## Structure du dépôt
+
+```
+backend/                Django
+  config/               réglages, URL, extension OpenAPI du jeton mobile, fabriques de test
+  accounts/             utilisateur (e-mail), profil étudiant, /api/me, /api/options
+  catalogue/            prestataires, plats, allergènes, goûts
+  ordering/             points de collecte, menus de la semaine, commandes, notes, signalements,
+                        règles de commande (services.py), back-office Wagtail (wagtail_hooks.py),
+                        commande seed_demo
+  reco/                 moteur de recommandation
+  cms/                  pages éditoriales Wagtail et /api/pages
+  schema.yml            schéma OpenAPI (source des types du front)
+frontend/               React + Vite
+  src/api/              client typé, comptes (allauth), requêtes TanStack Query
+  src/components/       interface (cabas, étiquette de plat, carte, formulaire de profil...)
+  src/pages/            accueil, connexion, ma semaine, commandes, profil, prestataire, pages
+  capacitor.config.ts   appli mobile
+docker-compose.yml      PostgreSQL de développement
+ci/github-actions.yml   intégration continue (à copier dans .github/workflows/)
+studeat/                ancien projet de recommandation (StudEat), conservé pour référence
+```
+
+---
+
+## Hors V1, prochaines étapes
+
+- Paiement par carte avec Stripe (Checkout + webhook qui passe la commande en « payée »).
+- E-mails : confirmation d'adresse, rappel avant la date limite, commande prête.
+- Créneaux de retrait par étudiant et deuxième remise dans la semaine (conservation 3 jours).
+- Plusieurs prestataires la même semaine (un par zone).
+- Déploiement prévu en septembre : front sur S3 + CloudFront, Django sur ECS Fargate, RDS PostgreSQL
+  (plan B : Vercel + Render).
+- Aperçu headless des pages Wagtail dans l'appli.

@@ -1,0 +1,107 @@
+from decimal import Decimal
+
+from django.test import TestCase
+
+from catalogue.models import Diet
+from config.testing import make_catalogue, make_menu, make_point, make_student
+from ordering.models import Order, OrderLine, Rating
+
+from .engine import cosine, pop01, recommend, student_vector, suggest_basket
+
+
+class MathTests(TestCase):
+    def test_cosine(self):
+        self.assertAlmostEqual(cosine({"a": 1, "b": 1}, {"a": 1, "b": 1}), 1.0)
+        self.assertEqual(cosine({"a": 1}, {"b": 1}), 0.0)
+        self.assertEqual(cosine({}, {"a": 1}), 0.0)
+
+    def test_pop01_rescales_log_popularity(self):
+        scores = pop01({1: 0, 2: 9, 3: 99})
+        self.assertEqual(scores[1], 0.0)
+        self.assertEqual(scores[3], 1.0)
+        self.assertAlmostEqual(scores[2], 0.5, places=2)
+        self.assertEqual(pop01({1: 4, 2: 4}), {1: 0.0, 2: 0.0})
+
+
+class RecommendTests(TestCase):
+    def setUp(self):
+        self.provider, self.dishes, self.tags, self.allergens = make_catalogue()
+        self.point = make_point()
+        self.menu, self.items = make_menu(self.provider, self.dishes)
+
+    def names(self, recs, compatible=True):
+        return [r.menu_item.dish.name for r in recs if r.compatible == compatible]
+
+    def test_vegan_and_allergy_are_hard_filters(self):
+        user = make_student(diet=Diet.VEGAN, point=self.point)
+        recs = recommend(self.menu, user)
+        self.assertEqual(self.names(recs), ["Chili sin carne"])
+        self.assertTrue(all(not r.compatible for r in recs[1:]), "incompatible dishes come last")
+
+        allergic = make_student("b@test.fr", allergens=[self.allergens["arachides"]], point=self.point)
+        mafe = next(r for r in recommend(self.menu, allergic) if r.menu_item.dish.name == "Mafé")
+        self.assertFalse(mafe.compatible)
+        self.assertIn("Contient : arachides", mafe.warnings)
+
+    def test_no_pork_and_halal(self):
+        user = make_student(diet=Diet.NO_PORK, point=self.point)
+        self.assertNotIn("Petit salé", self.names(recommend(self.menu, user)))
+        halal = make_student("h@test.fr", diet=Diet.HALAL, point=self.point)
+        self.assertEqual(set(self.names(recommend(self.menu, halal))), {"Curry de poulet", "Mafé", "Chili sin carne"})
+
+    def test_liked_tags_come_first(self):
+        user = make_student(liked=["pates"], tags=self.tags, point=self.point)
+        recs = recommend(self.menu, user)
+        self.assertEqual(recs[0].menu_item.dish.name, "Gratin de pâtes")
+        self.assertIn("Vous aimez : pates", recs[0].reasons)
+
+    def test_cold_start_uses_popularity(self):
+        others = [make_student(f"o{i}@test.fr", point=self.point) for i in range(3)]
+        for other in others:
+            order = Order.objects.create(student=other, menu=self.menu, collection_point=self.point)
+            item = self.items["sale"]
+            OrderLine.objects.create(order=order, menu_item=item, dish=item.dish, dish_name="x",
+                                     unit_price=item.unit_price, quantity=4)
+        newcomer = make_student("new@test.fr", point=self.point)
+        recs = recommend(self.menu, newcomer)
+        self.assertEqual(recs[0].menu_item.dish.name, "Petit salé")
+        self.assertEqual(recs[0].popularity, 1.0)
+
+    def test_ratings_move_dishes(self):
+        user = make_student(liked=["riz"], tags=self.tags, point=self.point)
+        Rating.objects.create(student=user, dish=self.dishes["curry"], stars=1)
+        recs = recommend(self.menu, user)
+        curry = next(r for r in recs if r.menu_item.dish.name == "Curry de poulet")
+        self.assertIn("Vous l'aviez noté 1/5", curry.warnings)
+        self.assertGreater(self.names(recs).index("Curry de poulet"), self.names(recs).index("Chili sin carne"))
+
+    def test_student_vector_fold_in(self):
+        vec = student_vector(["riz"], [(self.dishes["gratin"], 5), (self.dishes["sale"], 1)])
+        self.assertEqual(vec["riz"], 1.0)
+        self.assertEqual(vec["pates"], 1.0)
+        self.assertEqual(vec["legumineuses"], -0.5)
+
+
+class BasketTests(TestCase):
+    def setUp(self):
+        self.provider, self.dishes, self.tags, _ = make_catalogue()
+        self.point = make_point()
+
+    def test_basket_fills_the_week_within_budget(self):
+        menu, _ = make_menu(self.provider, self.dishes)
+        user = make_student(point=self.point, meals=10, budget="45")
+        basket = suggest_basket(recommend(menu, user), 10, Decimal("45"))
+        portions = sum(q for _, q in basket)
+        cost = sum(item.unit_price * q for item, q in basket)
+        self.assertEqual(portions, 10)
+        self.assertLessEqual(cost, Decimal("45"))
+        self.assertTrue(all(q <= 3 for _, q in basket))
+
+    def test_basket_stops_at_budget_and_capacity(self):
+        menu, items = make_menu(self.provider, self.dishes, caps={"chili": 1})
+        user = make_student(diet=Diet.VEGAN, point=self.point)
+        basket = suggest_basket(recommend(menu, user), 10, Decimal("45"))
+        self.assertEqual(basket, [(items["chili"], 1)])
+        poor = make_student("p@test.fr", point=self.point)
+        basket = suggest_basket(recommend(menu, poor), 10, Decimal("10"))
+        self.assertLessEqual(sum(i.unit_price * q for i, q in basket), Decimal("10"))

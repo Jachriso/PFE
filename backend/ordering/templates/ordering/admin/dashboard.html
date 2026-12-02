@@ -1,0 +1,126 @@
+{% extends "wagtailadmin/generic/base.html" %}
+
+{% block extra_css %}
+  {{ block.super }}
+  <style>
+    .cabas-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
+    .cabas-kpi { border: 1px solid var(--w-color-border-furniture); border-radius: .5rem; padding: 1rem 1.25rem; }
+    .cabas-kpi strong { display: block; font-size: 1.75rem; line-height: 1.2; }
+    .cabas-kpi span { color: var(--w-color-text-meta); font-size: .875rem; }
+    .cabas-section { margin-top: 2.5rem; }
+    .cabas-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 1rem 0; }
+    .cabas-num { text-align: right; font-variant-numeric: tabular-nums; }
+    .cabas-alert { border-left: 4px solid var(--w-color-warning-100); padding: .25rem 0 .25rem 1rem; }
+    @media print {
+      .sidebar, header, .cabas-actions, .cabas-no-print { display: none !important; }
+    }
+  </style>
+{% endblock %}
+
+{% block main_content %}
+  <form method="get" class="cabas-actions">
+    <label for="menu-select" class="w-sr-only">Semaine</label>
+    <select id="menu-select" name="menu" style="max-width: 28rem;">
+      {% for m in menus %}
+        <option value="{{ m.pk }}" {% if menu and m.pk == menu.pk %}selected{% endif %}>{{ m }} · {{ m.provider }} · {{ m.get_status_display }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="button button-secondary">Afficher</button>
+    {% if menu %}
+      <a class="button" href="{% url 'cabas_export' menu.pk %}?kind=production">Bon de production (CSV)</a>
+      <a class="button button-secondary" href="{% url 'cabas_export' menu.pk %}?kind=distribution">Liste de remise (CSV)</a>
+      <button type="button" class="button button-secondary" onclick="window.print()">Imprimer</button>
+    {% endif %}
+  </form>
+
+  {% if not menu %}
+    <p>Aucun menu pour l'instant. Créez le premier dans Commandes &gt; Menus de la semaine.</p>
+  {% else %}
+    <p>
+      <strong>{{ menu }}</strong> · {{ menu.provider }} · {{ menu.get_status_display }}<br>
+      Commandes jusqu'au {{ menu.order_deadline|date:"l j F Y à H\hi" }} · remise le {{ menu.delivery_date|date:"l j F" }} ({{ menu.delivery_window }})
+    </p>
+
+    <div class="cabas-kpis">
+      <div class="cabas-kpi"><strong>{{ summary.orders_count }}</strong><span>commandes confirmées</span></div>
+      <div class="cabas-kpi"><strong>{{ summary.portions_total }}</strong><span>portions à cuisiner</span></div>
+      <div class="cabas-kpi"><strong>{{ summary.revenue_total|floatformat:2 }} €</strong><span>montant total</span></div>
+      <div class="cabas-kpi"><strong>{{ students_completed }} / {{ students_total }}</strong><span>étudiants au profil complet</span></div>
+      <div class="cabas-kpi"><strong>{{ open_issues_count }}</strong><span>signalements à traiter</span></div>
+    </div>
+
+    <section class="cabas-section">
+      <h2 class="w-h3">Production par plat</h2>
+      <div style="overflow-x: auto;">
+      <table class="listing">
+        <thead>
+          <tr>
+            <th style="min-width: 14rem;">Plat</th>
+            <th class="cabas-num">Total</th>
+            {% for p in summary.points %}<th class="cabas-num">{{ p.name }}</th>{% endfor %}
+            <th class="cabas-num">À domicile</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in summary.dishes %}
+            <tr>
+              <td>{{ d.dish_name }}</td>
+              <td class="cabas-num"><strong>{{ d.total_portions }}</strong></td>
+              {% for n in d.by_point_list %}<td class="cabas-num">{{ n }}</td>{% endfor %}
+              <td class="cabas-num">{{ d.home }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="3">Aucun plat dans ce menu.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </section>
+
+    <section class="cabas-section">
+      <h2 class="w-h3">Liste de remise</h2>
+      {% for group in summary.distribution %}
+        <h3 class="w-h4">{{ group.group }} · {{ group.orders|length }} commande{{ group.orders|length|pluralize }}</h3>
+        <table class="listing">
+          <thead><tr><th>N°</th><th>Étudiant</th><th>Plats</th><th class="cabas-num">Portions</th><th>Paiement</th>{% if group.group == "Livraison à domicile" %}<th>Adresse</th>{% endif %}</tr></thead>
+          <tbody>
+            {% for o in group.orders %}
+              <tr>
+                <td>{{ o.order_id }}</td>
+                <td>{{ o.student }}{% if o.phone %}<br><small>{{ o.phone }}</small>{% endif %}</td>
+                <td>{{ o.content }}</td>
+                <td class="cabas-num">{{ o.portions }}</td>
+                <td>{{ o.payment_status }}</td>
+                {% if group.group == "Livraison à domicile" %}<td>{{ o.address }}</td>{% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% empty %}
+        <p>Aucune commande confirmée pour cette semaine.</p>
+      {% endfor %}
+    </section>
+  {% endif %}
+
+  <section class="cabas-section cabas-no-print">
+    <h2 class="w-h3">Qualité</h2>
+    {% if low_rated %}
+      <div class="cabas-alert">
+        <p><strong>Plats sous {{ 3 }}/5</strong> (au moins 3 notes) : à revoir avec le prestataire.</p>
+        <ul>{% for dish in low_rated %}<li>{{ dish.name }} : {{ dish.avg|floatformat:1 }}/5 ({{ dish.n }} notes)</li>{% endfor %}</ul>
+      </div>
+    {% else %}
+      <p>Aucun plat sous 3/5 pour l'instant.</p>
+    {% endif %}
+    <h3 class="w-h4">Derniers signalements à traiter</h3>
+    {% if open_issues %}
+      <ul>
+        {% for issue in open_issues %}
+          <li><a href="{% url 'wagtailsnippets_ordering_issue:edit' issue.pk %}">{{ issue }}</a> · {{ issue.created_at|date:"j M H\hi" }} · {{ issue.message|truncatechars:90 }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>Aucun signalement en attente.</p>
+    {% endif %}
+  </section>
+{% endblock %}

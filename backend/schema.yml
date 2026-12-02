@@ -1,0 +1,1774 @@
+openapi: 3.0.3
+info:
+  title: API Cabas
+  version: 1.0.0
+  description: 'API de Cabas : profil étudiant, menu de la semaine recommandé, commandes,
+    notes, espace prestataire et pages éditoriales. L''authentification passe par
+    django-allauth en mode headless (/_allauth/browser/v1 pour le web, /_allauth/app/v1
+    pour l''appli mobile).'
+paths:
+  /api/csrf/:
+    get:
+      operationId: csrf_retrieve
+      description: Sets the csrftoken cookie. The web app calls it once at start-up.
+      summary: Pose le cookie CSRF (appli web)
+      tags:
+      - csrf
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfResponse'
+          description: ''
+  /api/me/:
+    get:
+      operationId: me_retrieve
+      summary: Compte connecté
+      tags:
+      - me
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: ''
+    patch:
+      operationId: me_partial_update
+      summary: Modifier nom et prénom
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedMeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedMeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedMeRequest'
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: ''
+  /api/me/profile/:
+    get:
+      operationId: me_profile_retrieve
+      description: Preferences of the student, reused every week.
+      summary: Profil et préférences
+      tags:
+      - me
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentProfile'
+          description: ''
+    put:
+      operationId: me_profile_update
+      description: Preferences of the student, reused every week.
+      summary: Enregistrer le profil
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StudentProfileRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StudentProfileRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StudentProfileRequest'
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentProfile'
+          description: ''
+    patch:
+      operationId: me_profile_partial_update
+      description: Preferences of the student, reused every week.
+      summary: Modifier le profil
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStudentProfileRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStudentProfileRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStudentProfileRequest'
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentProfile'
+          description: ''
+  /api/options/:
+    get:
+      operationId: options_retrieve
+      description: 'Everything the profile form needs: diets, allergens, tastes, collection
+        points.'
+      summary: Listes de choix du profil
+      tags:
+      - options
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Options'
+          description: ''
+  /api/orders/:
+    get:
+      operationId: orders_list
+      description: Orders of the connected student. POST creates the order of the
+        week or replaces it.
+      tags:
+      - orders
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Order'
+          description: ''
+    post:
+      operationId: orders_create
+      description: Orders of the connected student. POST creates the order of the
+        week or replaces it.
+      summary: Passer ou modifier la commande de la semaine
+      tags:
+      - orders
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderWriteRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OrderWriteRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OrderWriteRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          description: ''
+  /api/orders/{id}/:
+    get:
+      operationId: orders_retrieve
+      description: Orders of the connected student. POST creates the order of the
+        week or replaces it.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Un(une) valeur entière unique identifiant ce(cette) commande.
+        required: true
+      tags:
+      - orders
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          description: ''
+  /api/orders/{id}/cancel/:
+    post:
+      operationId: orders_cancel_create
+      description: Orders of the connected student. POST creates the order of the
+        week or replaces it.
+      summary: Annuler la commande
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Un(une) valeur entière unique identifiant ce(cette) commande.
+        required: true
+      tags:
+      - orders
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          description: ''
+  /api/orders/{id}/issues/:
+    post:
+      operationId: orders_issues_create
+      description: Orders of the connected student. POST creates the order of the
+        week or replaces it.
+      summary: Signaler un problème
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Un(une) valeur entière unique identifiant ce(cette) commande.
+        required: true
+      tags:
+      - orders
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/IssueRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/IssueRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Issue'
+          description: ''
+  /api/pages/:
+    get:
+      operationId: pages_list
+      summary: Pages éditoriales publiées
+      tags:
+      - pages
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PageSummary'
+          description: ''
+  /api/pages/{slug}/:
+    get:
+      operationId: pages_retrieve
+      summary: Contenu d'une page éditoriale
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        required: true
+      tags:
+      - pages
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageDetail'
+          description: ''
+  /api/provider/menus/:
+    get:
+      operationId: provider_menus_list
+      summary: Menus du prestataire
+      tags:
+      - provider
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProviderMenu'
+          description: ''
+  /api/provider/menus/{id}/export/:
+    get:
+      operationId: provider_menus_export_retrieve
+      summary: Export CSV de la commande groupée
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: query
+        name: kind
+        schema:
+          type: string
+          enum:
+          - distribution
+          - production
+        description: Bon de production ou liste de remise
+      tags:
+      - provider
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            text/csv:
+              schema:
+                type: string
+          description: ''
+  /api/provider/menus/{id}/production/:
+    get:
+      operationId: provider_menus_production_retrieve
+      summary: Commande groupée d'une semaine
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - provider
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Production'
+          description: ''
+  /api/ratings/:
+    get:
+      operationId: ratings_list
+      description: Ratings of the connected student (one per dish, the last one counts).
+      tags:
+      - ratings
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Rating'
+          description: ''
+    post:
+      operationId: ratings_create
+      description: Ratings of the connected student (one per dish, the last one counts).
+      summary: Noter un plat
+      tags:
+      - ratings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RatingRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RatingRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RatingRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rating'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rating'
+          description: ''
+  /api/week/:
+    get:
+      operationId: week_retrieve
+      description: The menu of the week, ranked for the connected student, with a
+        suggested basket.
+      summary: Menu de la semaine recommandé
+      tags:
+      - week
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Week'
+          description: ''
+components:
+  schemas:
+    Allergen:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        code:
+          type: string
+          maxLength: 40
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          title: Nom
+          maxLength: 80
+      required:
+      - code
+      - id
+      - name
+    BasketLine:
+      type: object
+      properties:
+        menu_item_id:
+          type: integer
+        quantity:
+          type: integer
+          minimum: 1
+      required:
+      - menu_item_id
+      - quantity
+    BasketLineRequest:
+      type: object
+      properties:
+        menu_item_id:
+          type: integer
+        quantity:
+          type: integer
+          minimum: 1
+      required:
+      - menu_item_id
+      - quantity
+    Budget:
+      type: object
+      properties:
+        weekly_budget:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+        meals_per_week:
+          type: integer
+        budget_per_meal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+      required:
+      - budget_per_meal
+      - meals_per_week
+      - weekly_budget
+    Choice:
+      type: object
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+      required:
+      - label
+      - value
+    CodeEnum:
+      enum:
+      - editable
+      - preparing
+      - today
+      - delivered
+      - cancelled
+      type: string
+      description: |-
+        * `editable` - editable
+        * `preparing` - preparing
+        * `today` - today
+        * `delivered` - delivered
+        * `cancelled` - cancelled
+    CollectionPoint:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Nom
+          maxLength: 120
+        address:
+          type: string
+          title: Adresse
+          maxLength: 255
+        postal_code:
+          type: string
+          title: Code postal
+          maxLength: 10
+        city:
+          type: string
+          title: Ville
+          maxLength: 100
+        latitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+        longitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+        opening_hours:
+          type: string
+          title: Horaires de retrait
+          maxLength: 200
+        instructions:
+          type: string
+          title: Consignes de retrait
+      required:
+      - address
+      - id
+      - latitude
+      - longitude
+      - name
+      - postal_code
+    CsrfResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    DeliveryModeEnum:
+      enum:
+      - pickup
+      - home
+      type: string
+      description: |-
+        * `pickup` - Point de collecte
+        * `home` - Livraison à domicile
+    DietEnum:
+      enum:
+      - none
+      - vegetarian
+      - vegan
+      - no_pork
+      - halal
+      type: string
+      description: |-
+        * `none` - Sans restriction
+        * `vegetarian` - Végétarien
+        * `vegan` - Végétalien (vegan)
+        * `no_pork` - Sans porc
+        * `halal` - Halal
+    Dish:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          title: Nom du plat
+          maxLength: 120
+        description:
+          type: string
+        image_url:
+          type: string
+          nullable: true
+          readOnly: true
+        provider_name:
+          type: string
+          readOnly: true
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          title: Prix étudiant (€)
+        portion_grams:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          nullable: true
+          title: Portion (g)
+        calories_kcal:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          nullable: true
+          title: Énergie (kcal)
+        proteins_g:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,1})?$
+          nullable: true
+          title: Protéines (g)
+        ingredients:
+          type: string
+          title: Ingrédients
+        is_vegetarian:
+          type: boolean
+          title: Végétarien
+        is_vegan:
+          type: boolean
+          title: Végétalien (vegan)
+        contains_pork:
+          type: boolean
+          title: Contient du porc
+        is_halal:
+          type: boolean
+          title: Compatible halal
+          description: Viande certifiée halal par le prestataire, ou plat sans viande
+            ni alcool.
+        allergens:
+          type: array
+          items:
+            $ref: '#/components/schemas/Allergen'
+          readOnly: true
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tag'
+          readOnly: true
+        shelf_life_days:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          title: Conservation au réfrigérateur (jours)
+        reheating:
+          type: string
+          title: Réchauffage
+          maxLength: 200
+      required:
+      - allergens
+      - id
+      - image_url
+      - name
+      - price
+      - provider_name
+      - tags
+    DistributionGroup:
+      type: object
+      properties:
+        group:
+          type: string
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/DistributionOrder'
+      required:
+      - group
+      - orders
+    DistributionOrder:
+      type: object
+      properties:
+        order_id:
+          type: integer
+        student:
+          type: string
+        phone:
+          type: string
+        address:
+          type: string
+        content:
+          type: string
+        portions:
+          type: integer
+      required:
+      - address
+      - content
+      - order_id
+      - phone
+      - portions
+      - student
+    Issue:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        category:
+          allOf:
+          - $ref: '#/components/schemas/IssueCategoryEnum'
+          title: Type
+        category_label:
+          type: string
+          readOnly: true
+        message:
+          type: string
+        status:
+          allOf:
+          - $ref: '#/components/schemas/IssueStatusEnum'
+          readOnly: true
+          title: Statut
+        status_label:
+          type: string
+          readOnly: true
+        admin_response:
+          type: string
+          readOnly: true
+          title: Réponse de l'équipe
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Signalé le
+      required:
+      - admin_response
+      - category
+      - category_label
+      - created_at
+      - id
+      - message
+      - status
+      - status_label
+    IssueCategoryEnum:
+      enum:
+      - missing
+      - quality
+      - delivery
+      - allergen
+      - other
+      type: string
+      description: |-
+        * `missing` - Plat manquant ou erroné
+        * `quality` - Qualité, goût, quantité
+        * `delivery` - Retard ou problème de retrait
+        * `allergen` - Allergène ou étiquetage
+        * `other` - Autre
+    IssueRequest:
+      type: object
+      properties:
+        category:
+          allOf:
+          - $ref: '#/components/schemas/IssueCategoryEnum'
+          title: Type
+        message:
+          type: string
+          minLength: 1
+      required:
+      - category
+      - message
+    IssueStatusEnum:
+      enum:
+      - open
+      - resolved
+      type: string
+      description: |-
+        * `open` - À traiter
+        * `resolved` - Résolu
+    KindEnum:
+      enum:
+      - base
+      - protein
+      - cuisine
+      - style
+      type: string
+      description: |-
+        * `base` - Base / féculent
+        * `protein` - Protéine
+        * `cuisine` - Cuisine
+        * `style` - Style
+    Me:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+          title: Adresse e-mail
+        first_name:
+          type: string
+          title: Prénom
+          maxLength: 150
+        last_name:
+          type: string
+          title: Nom
+          maxLength: 150
+        role:
+          allOf:
+          - $ref: '#/components/schemas/RoleEnum'
+          readOnly: true
+        profile_completed:
+          type: boolean
+          readOnly: true
+        providers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderBrief'
+          readOnly: true
+        admin_url:
+          type: string
+          nullable: true
+          readOnly: true
+      required:
+      - admin_url
+      - email
+      - id
+      - profile_completed
+      - providers
+      - role
+    Menu:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        label:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          title: Titre
+          description: Facultatif, ex. « Menu d'hiver ».
+          maxLength: 120
+        provider_name:
+          type: string
+          readOnly: true
+        week_start:
+          type: string
+          format: date
+          title: Semaine du (lundi)
+        order_deadline:
+          type: string
+          format: date-time
+          title: Date limite de commande
+        delivery_date:
+          type: string
+          format: date
+          title: Date de livraison / retrait
+        delivery_window:
+          type: string
+          title: Créneau
+          maxLength: 60
+        home_delivery_enabled:
+          type: boolean
+          title: Livraison à domicile possible
+        home_delivery_fee:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          title: Frais de livraison à domicile (€)
+        status:
+          allOf:
+          - $ref: '#/components/schemas/MenuStatusEnum'
+          title: Statut
+        is_open:
+          type: boolean
+          readOnly: true
+        notes:
+          type: string
+          title: Message aux étudiants
+      required:
+      - delivery_date
+      - id
+      - is_open
+      - label
+      - order_deadline
+      - provider_name
+      - week_start
+    MenuStatusEnum:
+      enum:
+      - draft
+      - published
+      - sent
+      - archived
+      type: string
+      description: |-
+        * `draft` - Brouillon
+        * `published` - Publié (commandes ouvertes)
+        * `sent` - Envoyé au prestataire
+        * `archived` - Archivé
+    Options:
+      type: object
+      properties:
+        diets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Choice'
+        delivery_modes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Choice'
+        allergens:
+          type: array
+          items:
+            $ref: '#/components/schemas/Allergen'
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tag'
+        collection_points:
+          type: array
+          items:
+            $ref: '#/components/schemas/CollectionPoint'
+      required:
+      - allergens
+      - collection_points
+      - delivery_modes
+      - diets
+      - tags
+    Order:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        menu:
+          allOf:
+          - $ref: '#/components/schemas/Menu'
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/OrderStatusEnum'
+          title: Statut
+        tracking:
+          allOf:
+          - $ref: '#/components/schemas/Tracking'
+          readOnly: true
+        delivery_mode:
+          allOf:
+          - $ref: '#/components/schemas/DeliveryModeEnum'
+          title: Mode de remise
+        delivery_mode_label:
+          type: string
+          readOnly: true
+        collection_point:
+          allOf:
+          - $ref: '#/components/schemas/CollectionPoint'
+          readOnly: true
+        delivery_address:
+          type: string
+          title: Adresse de livraison
+          maxLength: 255
+        delivery_fee:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          title: Frais de livraison (€)
+        total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          title: Total (€)
+        portions:
+          type: integer
+          readOnly: true
+        payment_status:
+          allOf:
+          - $ref: '#/components/schemas/PaymentStatusEnum'
+          title: Paiement
+        payment_status_label:
+          type: string
+          readOnly: true
+        student_note:
+          type: string
+          title: Remarque de l'étudiant
+          maxLength: 300
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderLine'
+          readOnly: true
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/Issue'
+          readOnly: true
+        can_edit:
+          type: boolean
+          readOnly: true
+        can_rate:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Créée le
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Modifiée le
+      required:
+      - can_edit
+      - can_rate
+      - collection_point
+      - created_at
+      - delivery_mode_label
+      - id
+      - issues
+      - lines
+      - menu
+      - payment_status_label
+      - portions
+      - tracking
+      - updated_at
+    OrderLine:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        menu_item_id:
+          type: integer
+          readOnly: true
+        dish_id:
+          type: integer
+          readOnly: true
+        dish_name:
+          type: string
+          readOnly: true
+        unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          readOnly: true
+        quantity:
+          type: integer
+          maximum: 14
+          minimum: 1
+          title: Portions
+        line_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          readOnly: true
+      required:
+      - dish_id
+      - dish_name
+      - id
+      - line_total
+      - menu_item_id
+      - quantity
+      - unit_price
+    OrderStatusEnum:
+      enum:
+      - confirmed
+      - cancelled
+      type: string
+      description: |-
+        * `confirmed` - Confirmée
+        * `cancelled` - Annulée
+    OrderWriteRequest:
+      type: object
+      properties:
+        menu_id:
+          type: integer
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/BasketLineRequest'
+        delivery_mode:
+          $ref: '#/components/schemas/DeliveryModeEnum'
+        collection_point_id:
+          type: integer
+          nullable: true
+        delivery_address:
+          type: string
+          maxLength: 255
+        student_note:
+          type: string
+          maxLength: 300
+      required:
+      - delivery_mode
+      - lines
+      - menu_id
+    PageDetail:
+      type: object
+      properties:
+        slug:
+          type: string
+        title:
+          type: string
+        show_in_footer:
+          type: boolean
+        intro:
+          type: string
+        body_html:
+          type: string
+        last_published_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - body_html
+      - intro
+      - last_published_at
+      - show_in_footer
+      - slug
+      - title
+    PageSummary:
+      type: object
+      properties:
+        slug:
+          type: string
+        title:
+          type: string
+        show_in_footer:
+          type: boolean
+      required:
+      - show_in_footer
+      - slug
+      - title
+    PatchedMeRequest:
+      type: object
+      properties:
+        first_name:
+          type: string
+          title: Prénom
+          maxLength: 150
+        last_name:
+          type: string
+          title: Nom
+          maxLength: 150
+    PatchedStudentProfileRequest:
+      type: object
+      properties:
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        school:
+          type: string
+          title: École / campus
+          maxLength: 120
+        phone:
+          type: string
+          title: Téléphone
+          maxLength: 20
+        diet:
+          $ref: '#/components/schemas/DietEnum'
+        allergens:
+          type: array
+          items:
+            type: integer
+        liked_tags:
+          type: array
+          items:
+            type: integer
+        weekly_budget:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          title: Budget par semaine (€)
+        meals_per_week:
+          type: integer
+          maximum: 14
+          minimum: 1
+          title: Repas Cabas par semaine
+        delivery_mode:
+          $ref: '#/components/schemas/DeliveryModeEnum'
+        collection_point:
+          type: integer
+          nullable: true
+        address_line:
+          type: string
+          title: Adresse
+          maxLength: 255
+        postal_code:
+          type: string
+          title: Code postal
+          maxLength: 10
+        city:
+          type: string
+          title: Ville
+          maxLength: 100
+        latitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+        longitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+    PaymentStatusEnum:
+      enum:
+      - pending
+      - paid
+      - refunded
+      type: string
+      description: |-
+        * `pending` - À régler
+        * `paid` - Payée
+        * `refunded` - Remboursée
+    Production:
+      type: object
+      properties:
+        menu:
+          $ref: '#/components/schemas/Menu'
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductionPoint'
+        dishes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductionDish'
+        home_orders:
+          type: integer
+        home_portions:
+          type: integer
+        orders_count:
+          type: integer
+        portions_total:
+          type: integer
+        distribution:
+          type: array
+          items:
+            $ref: '#/components/schemas/DistributionGroup'
+      required:
+      - dishes
+      - distribution
+      - home_orders
+      - home_portions
+      - menu
+      - orders_count
+      - points
+      - portions_total
+    ProductionDish:
+      type: object
+      properties:
+        dish_id:
+          type: integer
+        dish_name:
+          type: string
+        unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+        total_portions:
+          type: integer
+        by_point_list:
+          type: array
+          items:
+            type: integer
+        home:
+          type: integer
+      required:
+      - by_point_list
+      - dish_id
+      - dish_name
+      - home
+      - total_portions
+      - unit_price
+    ProductionPoint:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        address:
+          type: string
+        orders:
+          type: integer
+        portions:
+          type: integer
+      required:
+      - address
+      - id
+      - name
+      - orders
+      - portions
+    ProviderBrief:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+      required:
+      - id
+      - name
+    ProviderMenu:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        label:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          title: Titre
+          description: Facultatif, ex. « Menu d'hiver ».
+          maxLength: 120
+        provider_name:
+          type: string
+          readOnly: true
+        week_start:
+          type: string
+          format: date
+          title: Semaine du (lundi)
+        order_deadline:
+          type: string
+          format: date-time
+          title: Date limite de commande
+        delivery_date:
+          type: string
+          format: date
+          title: Date de livraison / retrait
+        delivery_window:
+          type: string
+          title: Créneau
+          maxLength: 60
+        home_delivery_enabled:
+          type: boolean
+          title: Livraison à domicile possible
+        home_delivery_fee:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          title: Frais de livraison à domicile (€)
+        status:
+          allOf:
+          - $ref: '#/components/schemas/MenuStatusEnum'
+          title: Statut
+        is_open:
+          type: boolean
+          readOnly: true
+        notes:
+          type: string
+          title: Message aux étudiants
+        orders_count:
+          type: integer
+          readOnly: true
+        portions_total:
+          type: integer
+          readOnly: true
+      required:
+      - delivery_date
+      - id
+      - is_open
+      - label
+      - order_deadline
+      - orders_count
+      - portions_total
+      - provider_name
+      - week_start
+    Rating:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        dish_id:
+          type: integer
+        dish_name:
+          type: string
+          readOnly: true
+        stars:
+          type: integer
+          maximum: 5
+          minimum: 1
+          title: Note
+        comment:
+          type: string
+          title: Commentaire
+          maxLength: 500
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Modifiée le
+      required:
+      - dish_id
+      - dish_name
+      - id
+      - stars
+      - updated_at
+    RatingRequest:
+      type: object
+      properties:
+        dish_id:
+          type: integer
+        stars:
+          type: integer
+          maximum: 5
+          minimum: 1
+          title: Note
+        comment:
+          type: string
+          title: Commentaire
+          maxLength: 500
+      required:
+      - dish_id
+      - stars
+    RoleEnum:
+      enum:
+      - student
+      - provider
+      - admin
+      type: string
+      description: |-
+        * `student` - student
+        * `provider` - provider
+        * `admin` - admin
+    StudentProfile:
+      type: object
+      properties:
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        school:
+          type: string
+          title: École / campus
+          maxLength: 120
+        phone:
+          type: string
+          title: Téléphone
+          maxLength: 20
+        diet:
+          $ref: '#/components/schemas/DietEnum'
+        allergens:
+          type: array
+          items:
+            type: integer
+        liked_tags:
+          type: array
+          items:
+            type: integer
+        weekly_budget:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          title: Budget par semaine (€)
+        meals_per_week:
+          type: integer
+          maximum: 14
+          minimum: 1
+          title: Repas Cabas par semaine
+        budget_per_meal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          readOnly: true
+        delivery_mode:
+          $ref: '#/components/schemas/DeliveryModeEnum'
+        collection_point:
+          type: integer
+          nullable: true
+        address_line:
+          type: string
+          title: Adresse
+          maxLength: 255
+        postal_code:
+          type: string
+          title: Code postal
+          maxLength: 10
+        city:
+          type: string
+          title: Ville
+          maxLength: 100
+        latitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+        longitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+        onboarding_completed:
+          type: boolean
+          readOnly: true
+          title: Profil complété
+      required:
+      - budget_per_meal
+      - onboarding_completed
+    StudentProfileRequest:
+      type: object
+      properties:
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        school:
+          type: string
+          title: École / campus
+          maxLength: 120
+        phone:
+          type: string
+          title: Téléphone
+          maxLength: 20
+        diet:
+          $ref: '#/components/schemas/DietEnum'
+        allergens:
+          type: array
+          items:
+            type: integer
+        liked_tags:
+          type: array
+          items:
+            type: integer
+        weekly_budget:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          title: Budget par semaine (€)
+        meals_per_week:
+          type: integer
+          maximum: 14
+          minimum: 1
+          title: Repas Cabas par semaine
+        delivery_mode:
+          $ref: '#/components/schemas/DeliveryModeEnum'
+        collection_point:
+          type: integer
+          nullable: true
+        address_line:
+          type: string
+          title: Adresse
+          maxLength: 255
+        postal_code:
+          type: string
+          title: Code postal
+          maxLength: 10
+        city:
+          type: string
+          title: Ville
+          maxLength: 100
+        latitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+        longitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+          nullable: true
+    Tag:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        slug:
+          type: string
+          title: Identifiant
+          maxLength: 40
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          title: Nom
+          maxLength: 60
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/KindEnum'
+          title: Famille
+        kind_label:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - kind_label
+      - name
+      - slug
+    Tracking:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/CodeEnum'
+        label:
+          type: string
+      required:
+      - code
+      - label
+    Week:
+      type: object
+      properties:
+        menu:
+          allOf:
+          - $ref: '#/components/schemas/Menu'
+          nullable: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WeekItem'
+        suggested_basket:
+          type: array
+          items:
+            $ref: '#/components/schemas/BasketLine'
+        my_order:
+          allOf:
+          - $ref: '#/components/schemas/Order'
+          nullable: true
+        budget:
+          $ref: '#/components/schemas/Budget'
+        profile_completed:
+          type: boolean
+      required:
+      - budget
+      - items
+      - menu
+      - my_order
+      - profile_completed
+      - suggested_basket
+    WeekItem:
+      type: object
+      properties:
+        menu_item_id:
+          type: integer
+        unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+        dish:
+          $ref: '#/components/schemas/Dish'
+        rank:
+          type: integer
+        score:
+          type: number
+          format: double
+        match:
+          type: number
+          format: double
+          description: Proximité avec les goûts de l'étudiant (cosinus).
+        popularity:
+          type: number
+          format: double
+          description: Popularité du plat, entre 0 et 1.
+        compatible:
+          type: boolean
+          description: Faux si le régime ou une allergie exclut le plat.
+        remaining:
+          type: integer
+          nullable: true
+          description: Portions restantes, null = illimité.
+        reasons:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        my_rating:
+          type: integer
+          nullable: true
+        avg_rating:
+          type: number
+          format: double
+          nullable: true
+        ratings_count:
+          type: integer
+      required:
+      - avg_rating
+      - compatible
+      - dish
+      - match
+      - menu_item_id
+      - my_rating
+      - popularity
+      - rank
+      - ratings_count
+      - reasons
+      - remaining
+      - score
+      - unit_price
+      - warnings
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid
+    sessionToken:
+      type: apiKey
+      in: header
+      name: X-Session-Token
+      description: Jeton de session renvoyé par /_allauth/app/v1/auth/login (appli
+        mobile).

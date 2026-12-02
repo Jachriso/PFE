@@ -1,0 +1,11 @@
+# Cabas backend (Python 3.11 or 3.12)
+Django>=5.2,<5.3                # LTS version
+wagtail>=8.1,<9                 # back-office and editorial content
+djangorestframework>=3.16,<4    # REST API
+drf-spectacular>=0.28,<1        # OpenAPI schema -> TypeScript client of the front
+django-allauth>=65.9,<66        # accounts, headless mode (web + mobile app)
+django-cors-headers>=4.7,<5     # mobile app (Capacitor) calling the API
+dj-database-url>=3.0,<4         # DATABASE_URL (SQLite by default, PostgreSQL in Docker)
+python-dotenv>=1.1,<2           # reads backend/.env
+psycopg[binary]>=3.2,<4         # PostgreSQL driver
+whitenoise>=6.9,<7              # static files in production

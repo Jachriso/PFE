@@ -1,0 +1,72 @@
+from django.test import Client, TestCase
+from rest_framework.test import APIClient
+
+from config.testing import make_catalogue, make_point
+
+PASSWORD = "un-mot-de-passe-solide-42"
+
+
+class SignupAndProfileTests(TestCase):
+    def setUp(self):
+        _, _, self.tags, self.allergens = make_catalogue()
+        self.point = make_point()
+
+    def test_web_signup_login_and_onboarding(self):
+        client = Client()  # same calls as the React app (session cookie)
+        response = client.post(
+            "/_allauth/browser/v1/auth/signup",
+            {"email": "nouvelle@test.fr", "password": PASSWORD},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        me = client.get("/api/me/").json()
+        self.assertEqual((me["role"], me["profile_completed"]), ("student", False))
+
+        response = client.put(
+            "/api/me/profile/",
+            {
+                "first_name": "Nora", "diet": "vegetarian", "allergens": [self.allergens["gluten"].id],
+                "liked_tags": [self.tags["riz"].id], "weekly_budget": "40.00", "meals_per_week": 8,
+                "delivery_mode": "pickup", "collection_point": self.point.id,
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["budget_per_meal"], "5.00")
+        me = client.get("/api/me/").json()
+        self.assertEqual((me["first_name"], me["profile_completed"]), ("Nora", True))
+
+        client.delete("/_allauth/browser/v1/auth/session")
+        self.assertIn(client.get("/api/me/").status_code, (401, 403))
+        response = client.post(
+            "/_allauth/browser/v1/auth/login",
+            {"email": "nouvelle@test.fr", "password": PASSWORD},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_profile_validation(self):
+        client = Client()
+        client.post("/_allauth/browser/v1/auth/signup", {"email": "a@test.fr", "password": PASSWORD},
+                    content_type="application/json")
+        response = client.put("/api/me/profile/", {"delivery_mode": "pickup"}, content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("collection_point", response.json())
+        response = client.put("/api/me/profile/", {"delivery_mode": "home", "city": "Paris"},
+                              content_type="application/json")
+        self.assertEqual(set(response.json()), {"address_line", "postal_code"})
+
+    def test_mobile_app_uses_a_session_token(self):
+        client = APIClient()
+        response = client.post("/_allauth/app/v1/auth/signup", {"email": "mobile@test.fr", "password": PASSWORD},
+                               format="json")
+        self.assertEqual(response.status_code, 200, response.content)
+        token = response.json()["meta"]["session_token"]
+        response = client.get("/api/me/", HTTP_X_SESSION_TOKEN=token)
+        self.assertEqual(response.json()["email"], "mobile@test.fr")
+
+    def test_options_are_public(self):
+        data = APIClient().get("/api/options/").json()
+        self.assertEqual(len(data["diets"]), 5)
+        self.assertEqual(data["collection_points"][0]["name"], "Point test")
+        self.assertEqual(len(data["tags"]), 5)
