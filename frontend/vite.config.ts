@@ -5,9 +5,11 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-// Dev server: the React app runs on http://localhost:5173 and forwards the API calls
-// to Django (http://127.0.0.1:8000), so that the browser sees a single address
-// (session cookie and CSRF work as in production).
+// Dev server: the React app runs on http://localhost:5173 and forwards to Django
+// (http://127.0.0.1:8000) the API, the back-office (/cms) and their files, so that the
+// browser sees a single address, as in production. One address = one session cookie:
+// the login of the app also opens the back-office (no second login).
+const DJANGO_PATHS = ["/api", "/_allauth", "/media", "/cms", "/static", "/documents", "/django-admin"];
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const backend = env.VITE_DEV_BACKEND || "http://127.0.0.1:8000";
@@ -28,8 +30,8 @@ export default defineConfig(({ mode }) => {
           lang: "fr",
           start_url: "/",
           display: "standalone",
-          background_color: "#F2F5F3",
-          theme_color: "#1E6B47",
+          background_color: "#FFF9F4",
+          theme_color: "#FFF9F4",
           icons: [
             { src: "pwa-192.png", sizes: "192x192", type: "image/png" },
             { src: "pwa-512.png", sizes: "512x512", type: "image/png" },
@@ -37,7 +39,16 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
-          navigateFallbackDenylist: [/^\/api\//, /^\/_allauth\//, /^\/cms\//, /^\/media\//, /^\/static\//],
+          // Addresses answered by Django, never by the app kept in the browser cache.
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/_allauth\//,
+            /^\/cms\//,
+            /^\/media\//,
+            /^\/static\//,
+            /^\/documents\//,
+            /^\/django-admin\//,
+          ],
         },
       }),
     ],
@@ -56,11 +67,12 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 5173,
-      proxy: {
-        "/api": backend,
-        "/_allauth": backend,
-        "/media": backend,
-      },
+      // changeOrigin stays false: Django must see the address typed in the browser
+      // (localhost:5173), else its links and redirections leave for 127.0.0.1:8000,
+      // where the session cookie of the app is not sent.
+      proxy: Object.fromEntries(
+        DJANGO_PATHS.map((path) => [path, { target: backend, changeOrigin: false, xfwd: true }]),
+      ),
     },
   };
 });

@@ -1,31 +1,35 @@
-import { ChefHat, ExternalLink, LogOut, ReceiptText, ShoppingBag, UserRound } from "lucide-react";
+import { ChefHat, LayoutDashboard, LogOut, ReceiptText, ShoppingBag, UserRound, type LucideIcon } from "lucide-react";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router";
 
-import { usePages, useMe, type Me } from "@/api/queries";
+import { usePages, useMe } from "@/api/queries";
 import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { PageLoader } from "@/components/ui/misc";
 import { useLogout } from "@/hooks/useLogout";
+import { homeOf, type Role } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
-function navItems(me: Me) {
-  const items = [
+type NavItem = { to: string; label: string; Icon: LucideIcon };
+
+const PROFILE: NavItem = { to: "/profil", label: "Profil", Icon: UserRound };
+
+/** The tabs of each profile. Only the student sees "Ma semaine" and "Mes commandes". */
+const NAV: Record<Role, NavItem[]> = {
+  student: [
     { to: "/semaine", label: "Ma semaine", Icon: ShoppingBag },
     { to: "/commandes", label: "Mes commandes", Icon: ReceiptText },
-    { to: "/profil", label: "Profil", Icon: UserRound },
-  ];
-  if (me.role === "provider" || me.role === "admin") {
-    items.push({ to: "/prestataire", label: "Prestataire", Icon: ChefHat });
-  }
-  return items;
-}
+    PROFILE,
+  ],
+  provider: [{ to: "/prestataire", label: "Commandes reçues", Icon: ChefHat }, PROFILE],
+  admin: [{ to: "/admin", label: "Administration", Icon: LayoutDashboard }, PROFILE],
+};
 
 function Footer({ bottomNav = false }: { bottomNav?: boolean }) {
   const pages = usePages();
   const links = (pages.data ?? []).filter((page) => page.show_in_footer);
   return (
-    <footer className={cn("mt-16 border-t border-ligne-forte", bottomNav && "pb-20 md:pb-0")}>
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-sm text-encre-douce sm:flex-row sm:items-center sm:justify-between">
+    <footer className={cn("mt-16 border-t border-ligne", bottomNav && "pb-24 md:pb-0")}>
+      <div className="mx-auto flex max-w-5xl flex-col gap-4 px-5 py-8 text-sm text-encre-douce sm:flex-row sm:items-center sm:justify-between">
         <nav aria-label="Informations">
           <ul className="flex flex-wrap gap-x-5 gap-y-2">
             {links.map((page) => (
@@ -43,6 +47,14 @@ function Footer({ bottomNav = false }: { bottomNav?: boolean }) {
   );
 }
 
+/** Pages of one or several profiles: anyone else goes back to their own home page. */
+export function RoleRoute({ roles }: { roles: Role[] }) {
+  const me = useMe();
+  if (!me.data) return <PageLoader />; // AppLayout, the parent route, handles the visitor who is not logged in
+  if (!roles.includes(me.data.role)) return <Navigate to={homeOf(me.data.role)} replace />;
+  return <Outlet />;
+}
+
 /** Pages reserved to logged-in users. Sends students without a profile to the onboarding. */
 export function AppLayout({ requireProfile = true }: { requireProfile?: boolean }) {
   const me = useMe();
@@ -55,12 +67,13 @@ export function AppLayout({ requireProfile = true }: { requireProfile?: boolean 
     return <Navigate to="/bienvenue" replace />;
   }
 
-  const items = navItems(me.data);
+  const items = NAV[me.data.role];
+  const home = homeOf(me.data.role);
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-30 border-b border-ligne-forte bg-givre/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4">
-          <Link to="/semaine" aria-label="Cabas, ma semaine">
+      <header className="sticky top-0 z-30 border-b border-ligne bg-fond/95 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-4 px-5">
+          <Link to={home} aria-label="Cabas, accueil">
             <Logo />
           </Link>
           <nav aria-label="Navigation principale" className="hidden md:block">
@@ -71,8 +84,8 @@ export function AppLayout({ requireProfile = true }: { requireProfile?: boolean 
                     to={to}
                     className={({ isActive }) =>
                       cn(
-                        "rounded-control px-3 py-2 text-[0.9375rem] font-semibold hover:bg-basilic-clair",
-                        isActive && "bg-encre text-givre hover:bg-encre",
+                        "inline-flex h-11 items-center rounded-full px-4 text-[0.9375rem] font-semibold hover:bg-bleu-clair",
+                        isActive && "bg-bleu hover:bg-bleu",
                       )
                     }
                   >
@@ -80,27 +93,13 @@ export function AppLayout({ requireProfile = true }: { requireProfile?: boolean 
                   </NavLink>
                 </li>
               ))}
-              {me.data.admin_url && (
-                <li>
-                  <a
-                    href={me.data.admin_url}
-                    className="inline-flex items-center gap-1 rounded-control px-3 py-2 text-[0.9375rem] font-semibold hover:bg-basilic-clair"
-                  >
-                    Back-office
-                    <ExternalLink className="size-4" aria-hidden />
-                  </a>
-                </li>
-              )}
             </ul>
           </nav>
-          <div className="flex items-center gap-2">
-            <span className="hidden text-sm text-encre-douce lg:inline">{me.data.first_name || me.data.email}</span>
-            <Button variant="ghost" size="sm" onClick={doLogout}>
-              <LogOut aria-hidden />
-              <span className="hidden sm:inline">Se déconnecter</span>
-              <span className="sr-only sm:hidden">Se déconnecter</span>
-            </Button>
-          </div>
+          <Button variant="ghost" size="sm" onClick={doLogout}>
+            <LogOut aria-hidden />
+            <span className="hidden sm:inline">Se déconnecter</span>
+            <span className="sr-only sm:hidden">Se déconnecter</span>
+          </Button>
         </div>
       </header>
 
@@ -111,7 +110,7 @@ export function AppLayout({ requireProfile = true }: { requireProfile?: boolean 
 
       <nav
         aria-label="Navigation principale"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-ligne-forte bg-papier pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-ligne bg-papier pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <ul className="grid" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
           {items.map(({ to, label, Icon }) => (
@@ -120,14 +119,14 @@ export function AppLayout({ requireProfile = true }: { requireProfile?: boolean 
                 to={to}
                 className={({ isActive }) =>
                   cn(
-                    "flex flex-col items-center gap-0.5 py-2.5 text-xs font-semibold text-encre-douce",
+                    "flex min-h-14 flex-col items-center justify-center gap-0.5 py-2 text-xs font-semibold text-encre-douce",
                     isActive && "text-encre",
                   )
                 }
               >
                 {({ isActive }) => (
                   <>
-                    <span className={cn("rounded-full px-4 py-1", isActive && "bg-curcuma")}>
+                    <span className={cn("rounded-full px-5 py-1", isActive && "bg-bleu")}>
                       <Icon className="size-5" aria-hidden />
                     </span>
                     {label}
@@ -147,24 +146,19 @@ export function PublicLayout() {
   const me = useMe();
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4">
+      <header className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-4 px-5">
         <Link to="/" aria-label="Cabas, accueil">
           <Logo />
         </Link>
         <nav aria-label="Compte" className="flex items-center gap-2">
           {me.data ? (
             <Button asChild size="sm">
-              <Link to="/semaine">Ouvrir mon cabas</Link>
+              <Link to={homeOf(me.data.role)}>Mon espace</Link>
             </Button>
           ) : (
-            <>
-              <Button asChild variant="ghost" size="sm">
-                <Link to="/connexion">Se connecter</Link>
-              </Button>
-              <Button asChild size="sm" className="hidden sm:inline-flex">
-                <Link to="/inscription">Créer un compte</Link>
-              </Button>
-            </>
+            <Button asChild variant="secondary" size="sm">
+              <Link to="/connexion">Se connecter</Link>
+            </Button>
           )}
         </nav>
       </header>

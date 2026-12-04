@@ -57,14 +57,25 @@ class OrderApiTests(TestCase):
         self.assertIsNone(data["my_order"])
 
     def test_place_then_replace_the_order_of_the_week(self):
+        """The order is paid when it is placed, so it is not changed any more: to replace it,
+        the student cancels it (refunded) and orders again."""
         response = self.order({"curry": 1, "chili": 1}, slots={"chili": 2})
         self.assertEqual(response.status_code, 201, response.content)
-        self.assertEqual(response.json()["total"], "40.50")
-        self.assertEqual((response.json()["dishes"], response.json()["portions"]), (2, 10))
-        self.assertEqual(sorted(line["slot"] for line in response.json()["lines"]), [1, 2])
+        first = response.json()
+        self.assertEqual(first["total"], "40.50")
+        self.assertEqual((first["dishes"], first["portions"]), (2, 10))
+        self.assertEqual(sorted(line["slot"] for line in first["lines"]), [1, 2])
+        self.assertEqual((first["payment_status"], first["can_edit"], first["can_cancel"]), ("paid", False, True))
 
         response = self.order({"chili": 1})
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("déjà payé", str(response.json()))
+
+        cancelled = self.client.post(f"/api/orders/{first['id']}/cancel/").json()
+        self.assertEqual((cancelled["status"], cancelled["payment_status"]), ("cancelled", "refunded"))
+
+        response = self.order({"chili": 1})
+        self.assertEqual(response.status_code, 201)
         self.assertEqual(Order.objects.filter(student=self.student, status="confirmed").count(), 1)
         self.assertEqual(response.json()["total"], "18.50")
         self.assertEqual(self.client.get("/api/week/").json()["my_order"]["id"], response.json()["id"])
@@ -301,6 +312,44 @@ class BackOfficeTests(TestCase):
         self.client.force_login(User.objects.get(email="etudiant@test.fr"))
         self.assertNotEqual(self.client.get("/cms/cabas/tableau-de-bord/").status_code, 200)
 
+    def test_dashboard_shows_the_pickup_days_and_codes(self):
+        from ordering.services import checkout
+        menu, items = make_menu(self.provider, {"chili": self.dishes["chili"]}, points=[self.point],
+                                week_offset=2, slots=3)
+        order, _ = checkout(
+            student=User.objects.get(email="etudiant@test.fr"), menu=menu, delivery_mode="pickup",
+            collection_point=self.point, lines=[{"menu_item_id": items["chili"].id, "quantity": 2, "slot": 3}],
+        )
+        response = self.client.get(f"/cms/cabas/tableau-de-bord/?menu={menu.id}")
+        self.assertContains(response, order.pickup_code)
+        row = next(d for d in response.context["summary"]["dishes"] if d["dish_name"] == "Chili sin carne")
+        self.assertEqual(row["by_day_list"], [0, 0, 2])  # one column per pickup day
+
+    def test_cancelling_in_the_back_office_refunds_like_the_app(self):
+        from ordering.services import checkout
+        from ordering.wagtail_hooks import recompute_order_total as after_save
+        order, _ = checkout(
+            student=User.objects.get(email="etudiant@test.fr"), menu=self.menu, delivery_mode="pickup",
+            collection_point=self.point, lines=[{"menu_item_id": self.items["chili"].id, "quantity": 1}],
+        )
+        # The team sets one order to "Annulée" in its form.
+        order.status = Order.Status.CANCELLED
+        order.save()
+        after_save(None, order)
+        order.refresh_from_db()
+        self.assertEqual((order.payment_status, order.cancel_reason), ("refunded", "team"))
+        self.assertEqual(order.tracking()[1], "Annulée. Paiement remboursé.")
+
+        # The team sets a whole menu to "Annulé": every paid order is refunded.
+        other = make_student("autre-etudiant@test.fr", point=self.point)
+        paid, _ = checkout(student=other, menu=self.menu, delivery_mode="pickup", collection_point=self.point,
+                           lines=[{"menu_item_id": self.items["chili"].id, "quantity": 1}])
+        self.menu.status = WeeklyMenu.Status.CANCELLED
+        self.menu.save()
+        after_save(None, self.menu)
+        paid.refresh_from_db()
+        self.assertEqual((paid.status, paid.payment_status, paid.cancel_reason), ("cancelled", "refunded", "threshold"))
+
 
 class SeedDemoTests(TestCase):
     def test_seed_demo_builds_menus_of_two_dishes_with_computed_prices(self):
@@ -316,3 +365,33 @@ class SeedDemoTests(TestCase):
         self.assertEqual(current.menu_problems(), [])
         self.assertGreaterEqual(current.dishes_ordered(), current.min_dishes)
         self.assertTrue(all(line.quantity <= 2 for line in OrderLine.objects.all()))
+
+    def test_seed_demo_follows_the_order_rules(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        from catalogue.models import Dish
+        call_command("seed_demo", stdout=StringIO())
+        self.assertEqual(Dish.objects.count(), 14)
+        menus = list(WeeklyMenu.objects.order_by("week_start"))
+        self.assertEqual(
+            [m.status for m in menus], ["archived", "cancelled", "archived", "sent", "published", "draft"]
+        )
+        for menu in menus:
+            self.assertEqual(menu.items.count(), 10)  # about ten recipes to choose from
+            self.assertEqual(menu.menu_problems(), [])  # orders close 7 days before the first pickup, 2 or 3 days
+        current = WeeklyMenu.current()
+        self.assertEqual((current.status, len(current.slots)), ("published", 3))
+        # Three demo accounts, one per role.
+        roles = {u.email: u.role for u in User.objects.filter(email__endswith="@cabas.local")}
+        self.assertEqual(sorted(roles.values()), ["admin", "provider", "student"])
+        student = next(User.objects.get(email=email) for email, role in roles.items() if role == "student")
+        states = {(o.menu.status, o.status, o.payment_status) for o in Order.objects.filter(student=student)}
+        self.assertEqual(states, {
+            ("archived", "confirmed", "paid"), ("cancelled", "cancelled", "refunded"), ("sent", "confirmed", "paid"),
+        })
+        # Every order was paid (demo payment) and every active one has its pickup code.
+        self.assertFalse(Order.objects.filter(payment_status="pending").exists())
+        self.assertFalse(Order.objects.filter(status="confirmed", pickup_code="").exists())
+        self.assertFalse(Order.objects.exclude(payment_reference__startswith="DEMO-").exists())

@@ -1,37 +1,47 @@
-import { ShoppingBag, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarClock, Refrigerator, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router";
-import { toast } from "sonner";
+import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "@/api/client";
 import {
-  type CollectionPoint,
-  useCancelOrder,
   useOptions,
+  useOrders,
   usePlaceOrder,
   useProfile,
   useWeek,
+  type Menu,
+  type Order,
   type Profile,
   type Week,
   type WeekItem,
 } from "@/api/queries";
-import { CabasMeter } from "@/components/CabasMeter";
+import { BudgetMeter, DishCounter } from "@/components/CabasMeter";
 import { DishLabel } from "@/components/DishLabel";
+import { PaymentForm } from "@/components/PaymentForm";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
-import { Select } from "@/components/ui/form";
-import { EmptyState, PageLoader } from "@/components/ui/misc";
-import { deadline, euros, longDay, plural, shortDay, timeLeft, toNumber } from "@/lib/format";
+import { Chip, ChoiceGroup } from "@/components/ui/form";
+import { Badge, Card, EmptyState, Notice, Page, PageLoader, PageTitle } from "@/components/ui/misc";
+import { compactDay, deadline, euros, longDay, plural, shortDay, timeLeft, toNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /** A student orders whole dishes of 5 portions, 2 at most a week. */
 const MAX_DISHES = 2;
 const PORTIONS_PER_DISH = 5;
-/** One dish in the cabas and the slot at which it is picked up (1 or 2). */
+/** A dish keeps 3 days in the fridge: reminded when the pickup day is chosen. */
+const FRIDGE_DAYS = 3;
+
+/** One dish in the cabas and the day it is picked up (1, 2 or 3: see menu.slots). */
 type Pick = { itemId: number; slot: number };
 type Cart = Pick[];
 type Delivery = { mode: "pickup" | "home"; pointId: number | null };
 type Line = { item: WeekItem; quantity: number; slot: number };
+/** The three screens of an order, one main action each. */
+type Step = "choose" | "pickup" | "pay";
+const STEP_LABELS: { id: Step; label: string }[] = [
+  { id: "choose", label: "Plats" },
+  { id: "pickup", label: "Retrait" },
+  { id: "pay", label: "Paiement" },
+];
 
 const draftKey = (menuId: number) => `cabas.draft.${menuId}`;
 
@@ -41,18 +51,7 @@ function cartFromLines(lines: { menu_item_id: number; quantity: number; slot?: n
   );
 }
 
-function cartKey(cart: Cart) {
-  return cart
-    .map((pick) => `${pick.itemId}:${pick.slot}`)
-    .sort()
-    .join(",");
-}
-
-function sameCart(a: Cart, b: Cart) {
-  return cartKey(a) === cartKey(b);
-}
-
-/** Groups the picks into order lines: one line per dish and slot. */
+/** Groups the picks into order lines: one line per dish and pickup day. */
 function linesOf(cart: Cart, byId: Map<number, WeekItem>): Line[] {
   const lines = new Map<string, Line>();
   for (const pick of cart) {
@@ -73,72 +72,209 @@ export default function WeekPage() {
   if (week.isPending || profile.isPending) return <PageLoader />;
   if (week.isError || profile.isError) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-10">
-        <EmptyState title="Le menu ne s'est pas chargé">Vérifiez votre connexion puis rechargez la page.</EmptyState>
-      </div>
+      <Page>
+        <EmptyState title="Le menu ne s'est pas chargé">Rechargez la page.</EmptyState>
+      </Page>
     );
   }
-  if (!week.data.menu) {
+  const { menu, my_order: order } = week.data;
+  if (!menu) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-10">
-        <h1 className="display text-5xl">Ma semaine</h1>
-        <EmptyState title="Pas de menu publié pour l'instant">
-          L'équipe publie le menu de la semaine suivante avant le week-end. Revenez bientôt.
-        </EmptyState>
-      </div>
+      <Page>
+        <PageTitle>Ma semaine</PageTitle>
+        <ActiveOrders />
+        <div className="mt-8">
+          <EmptyState title="Pas de menu pour l'instant">Le prochain arrive bientôt.</EmptyState>
+        </div>
+      </Page>
     );
   }
-  // Re-mount when the saved order changes, so that the cabas starts from it.
-  const stamp = `${week.data.menu.id}-${week.data.my_order?.updated_at ?? "none"}`;
-  return <WeekView key={stamp} week={week.data} profile={profile.data} />;
+  if (menu.status === "cancelled" || !menu.is_open || order) {
+    return <ClosedWeek menu={menu} order={order} />;
+  }
+  return <OrderFlow key={menu.id} week={week.data} menu={menu} profile={profile.data} />;
 }
 
-function WeekView({ week, profile }: { week: Week; profile: Profile }) {
-  const menu = week.menu!;
-  const order = week.my_order;
+/** Deadline and pickup days: the two dates the student needs. */
+function MenuDates({ menu }: { menu: Menu }) {
+  const [first, ...others] = menu.slots;
+  return (
+    <dl className="grid gap-3 sm:grid-cols-2">
+      <div className="rounded-label bg-papier p-4 ring-1 ring-ligne">
+        <dt className="text-sm text-encre-douce">Commandez avant le</dt>
+        <dd className="mt-0.5 font-bold">{deadline(menu.order_deadline)}</dd>
+        <dd className="text-sm text-encre-douce">{timeLeft(menu.order_deadline)}</dd>
+      </div>
+      <div className="rounded-label bg-papier p-4 ring-1 ring-ligne">
+        <dt className="text-sm text-encre-douce">Premier retrait le</dt>
+        <dd className="mt-0.5 font-bold">{longDay(first.date)}</dd>
+        {others.length > 0 && (
+          <dd className="text-sm text-encre-douce">puis {others.map((slot) => compactDay(slot.date)).join(", ")}</dd>
+        )}
+      </div>
+    </dl>
+  );
+}
+
+/** Orders being prepared (confirmed, ready): a reminder with a link to follow them. */
+function ActiveOrders({ exceptMenuId }: { exceptMenuId?: number }) {
+  const orders = useOrders();
+  const active = (orders.data ?? []).filter(
+    (order) => order.status === "confirmed" && order.tracking.step < 4 && order.menu.id !== exceptMenuId,
+  );
+  if (active.length === 0) return null;
+  return (
+    <ul className="mt-6 flex flex-col gap-2" aria-label="Commandes en cours">
+      {active.map((order) => (
+        <li key={order.id}>
+          <Link
+            to={`/commandes/${order.id}`}
+            className="flex min-h-14 items-center justify-between gap-3 rounded-label bg-bleu-clair px-4 py-3 hover:bg-bleu"
+          >
+            <span>
+              <span className="font-semibold">Commande en cours</span>
+              <span className="block text-sm text-encre-douce">
+                Semaine du {shortDay(order.menu.week_start)} · {order.tracking.label}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-sm font-semibold">
+              Suivre
+              <ArrowRight className="size-4" aria-hidden />
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Nothing to order: the student already ordered, the orders are closed, or the menu is cancelled. */
+function ClosedWeek({ menu, order }: { menu: Menu; order: Order | null }) {
+  return (
+    <Page>
+      <PageTitle>Ma semaine</PageTitle>
+      <ActiveOrders exceptMenuId={order?.menu.id} />
+      <div className="mt-8 flex flex-col gap-5">
+        {menu.status === "cancelled" ? (
+          <Notice tone="rouge" title="Menu annulé">
+            Moins de {menu.min_dishes ?? 4} plats commandés : le traiteur ne cuisine pas. Les commandes sont remboursées.
+          </Notice>
+        ) : order ? (
+          <Card className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="condensed text-2xl font-bold">Commande payée</h2>
+              <Badge tone="bleu">{order.tracking.label}</Badge>
+            </div>
+            <ul className="flex flex-col gap-1">
+              {order.lines.map((line) => (
+                <li key={line.id} className="flex justify-between gap-3">
+                  <span>
+                    {line.quantity} × {line.dish_name}
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap text-encre-douce">{compactDay(line.pickup_date)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-sm text-encre-douce">
+              Code de retrait : <strong className="tabular tracking-widest text-encre">{order.pickup_code}</strong>
+            </p>
+            <Button asChild size="lg">
+              <Link to={`/commandes/${order.id}`}>Voir ma commande</Link>
+            </Button>
+          </Card>
+        ) : (
+          <>
+            <Notice title="Les commandes de cette semaine sont fermées">Le prochain menu arrive bientôt.</Notice>
+            <Button asChild variant="secondary" className="self-start">
+              <Link to="/commandes">Mes commandes</Link>
+            </Button>
+          </>
+        )}
+      </div>
+    </Page>
+  );
+}
+
+/** The bar at the bottom of the screen: what the cabas holds and the one main action. */
+function ActionBar({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 border-t border-ligne bg-papier md:bottom-0">
+      <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-5 py-3">{children}</div>
+    </div>
+  );
+}
+
+function Steps({ current }: { current: Step }) {
+  const position = STEP_LABELS.findIndex((step) => step.id === current);
+  return (
+    <ol className="mb-6 flex items-center gap-2 text-sm" aria-label="Étapes de la commande">
+      {STEP_LABELS.map((step, index) => (
+        <li
+          key={step.id}
+          aria-current={index === position ? "step" : undefined}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-full px-3 py-1.5",
+            index === position ? "bg-encre font-bold text-fond" : "text-encre-douce",
+          )}
+        >
+          <span className="tabular">{index + 1}</span>
+          {step.label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function OrderFlow({ week, menu, profile }: { week: Week; menu: Menu; profile: Profile }) {
   const options = useOptions();
   const placeOrder = usePlaceOrder();
-  const cancelOrder = useCancelOrder();
-  const readOnly = !menu.is_open;
-
+  const navigate = useNavigate();
   const slots = menu.slots;
-  const savedCart = useMemo(() => cartFromLines(week.my_order?.lines ?? []), [week]);
+  const items = week.items;
+  const byId = useMemo(() => new Map(items.map((item) => [item.menu_item_id, item])), [items]);
+
+  const [step, setStep] = useState<Step>("choose");
   const [cart, setCart] = useState<Cart>(() => {
-    if (readOnly) return savedCart;
     try {
       const draft = sessionStorage.getItem(draftKey(menu.id));
       const parsed = draft ? (JSON.parse(draft) as unknown) : null;
-      if (Array.isArray(parsed)) return parsed as Cart;
+      if (Array.isArray(parsed)) return (parsed as Cart).slice(0, MAX_DISHES);
     } catch {
       /* no draft */
     }
-    return savedCart;
+    return [];
   });
   const [delivery, setDelivery] = useState<Delivery>(() => ({
-    mode: (order?.delivery_mode ?? profile.delivery_mode ?? "pickup") as Delivery["mode"],
-    pointId: order?.collection_point?.id ?? profile.collection_point ?? null,
+    mode: profile.delivery_mode === "home" && menu.home_delivery_enabled ? "home" : "pickup",
+    pointId:
+      profile.collection_point && (menu.collection_point_ids.length === 0 || menu.collection_point_ids.includes(profile.collection_point))
+        ? profile.collection_point
+        : null,
   }));
-  const [sheetOpen, setSheetOpen] = useState(false);
 
   useEffect(() => {
-    if (readOnly) return;
-    if (sameCart(cart, savedCart)) sessionStorage.removeItem(draftKey(menu.id));
+    if (cart.length === 0) sessionStorage.removeItem(draftKey(menu.id));
     else sessionStorage.setItem(draftKey(menu.id), JSON.stringify(cart));
-  }, [cart, savedCart, menu.id, readOnly]);
+  }, [cart, menu.id]);
 
-  const items = week.items;
-  const byId = useMemo(() => new Map(items.map((item) => [item.menu_item_id, item])), [items]);
-  const compatible = items.filter((item) => item.compatible);
-  const excluded = items.filter((item) => !item.compatible);
+  // Each screen starts at the top of the page.
+  // Braces matter: recent browsers make scrollTo return a promise, and an effect may only
+  // return a clean-up function (else React stops the page).
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [step]);
 
   const lines = linesOf(cart, byId);
   const dishes = cart.length;
-  const portions = dishes * PORTIONS_PER_DISH;
   const fee = delivery.mode === "home" && menu.home_delivery_enabled ? toNumber(menu.home_delivery_fee) : 0;
   const total = lines.reduce((sum, line) => sum + line.quantity * toNumber(line.item.unit_price), 0) + fee;
-  const dirty = !sameCart(cart, savedCart) || (order !== null && (order.delivery_mode !== delivery.mode ||
-    (delivery.mode === "pickup" && order.collection_point?.id !== delivery.pointId)));
   const countOf = (itemId: number) => cart.filter((pick) => pick.itemId === itemId).length;
+  // Only the points relais where the caterer delivers this week.
+  const points = (options.data?.collection_points ?? []).filter(
+    (point) => menu.collection_point_ids.length === 0 || menu.collection_point_ids.includes(point.id),
+  );
+  const homeAddress = [profile.address_line, `${profile.postal_code ?? ""} ${profile.city ?? ""}`.trim()].filter(Boolean).join(", ");
+  const placeChosen = delivery.mode === "home" ? Boolean(homeAddress) : delivery.pointId !== null;
 
   function setQuantity(item: WeekItem, quantity: number) {
     setCart((current) => {
@@ -146,38 +282,21 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
       const others = current.length - mine.length;
       const wanted = Math.max(0, Math.min(quantity, MAX_DISHES - others, item.remaining ?? MAX_DISHES));
       if (wanted < mine.length) {
-        // Remove the last picks of this dish.
         let toRemove = mine.length - wanted;
         return [...current].reverse().filter((pick) => !(pick.itemId === item.menu_item_id && toRemove-- > 0)).reverse();
       }
       const added: Cart = [];
       for (let n = mine.length; n < wanted; n++) {
-        // A dish keeps 3 days: the 2nd dish goes to the 2nd slot when there is one.
+        // A dish keeps 3 days: the 2nd dish goes to another pickup day when there is one.
         const used = new Set([...current, ...added].map((pick) => pick.slot));
-        const free = slots.find((slot) => !used.has(slot.number))?.number ?? 1;
+        const free = slots.find((slot) => !used.has(slot.number))?.number ?? slots[0].number;
         added.push({ itemId: item.menu_item_id, slot: free });
       }
       return [...current, ...added];
     });
   }
 
-  function setSlot(index: number, slot: number) {
-    setCart((current) => current.map((pick, i) => (i === index ? { ...pick, slot } : pick)));
-  }
-
-  function composeWeek() {
-    setCart(cartFromLines(week.suggested_basket));
-    const count = week.suggested_basket.reduce((sum, line) => sum + line.quantity, 0);
-    const cost = week.suggested_basket.reduce(
-      (sum, line) => sum + line.quantity * toNumber(byId.get(line.menu_item_id)?.unit_price),
-      0,
-    );
-    toast.success(
-      `Semaine composée : ${count} plat${count > 1 ? "s" : ""} (${count * PORTIONS_PER_DISH} repas) pour ${euros(cost)}. Ajustez à votre goût.`,
-    );
-  }
-
-  function submit() {
+  function pay() {
     placeOrder.mutate(
       {
         menu_id: menu.id,
@@ -188,103 +307,42 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
       {
         onSuccess: (saved) => {
           sessionStorage.removeItem(draftKey(menu.id));
-          setSheetOpen(false);
-          toast.success(order ? "Commande modifiée." : `Commande n°${saved.id} enregistrée.`);
+          navigate(`/commandes/${saved.id}`, { state: { justPaid: true } });
         },
-        onError: (error) => toast.error(error instanceof ApiError ? error.message : "La commande n'est pas passée."),
       },
     );
   }
 
-  function cancel() {
-    if (!order || !window.confirm("Annuler votre commande de la semaine ?")) return;
-    cancelOrder.mutate(order.id, {
-      onSuccess: () => {
-        setCart([]);
-        toast.success("Commande annulée.");
-      },
-      onError: (error) => toast.error(error instanceof ApiError ? error.message : "L'annulation n'a pas abouti."),
-    });
-  }
-
-  const panelProps = {
-    week,
-    profile,
-    cart,
-    byId,
-    onSlotChange: setSlot,
-    dishes,
-    portions,
-    fee,
-    total,
-    delivery,
-    onDeliveryChange: setDelivery,
-    // Only the points relais where the caterer delivers this week.
-    points: (options.data?.collection_points ?? []).filter(
-      (point) => menu.collection_point_ids.length === 0 || menu.collection_point_ids.includes(point.id),
-    ),
-    dirty,
-    submitting: placeOrder.isPending,
-    onSubmit: submit,
-    onCancel: cancel,
-    cancelling: cancelOrder.isPending,
-  };
-
-  return (
-    <div className="mx-auto grid max-w-6xl gap-10 px-4 pt-8 pb-40 lg:grid-cols-[minmax(0,1fr)_21rem] lg:pb-12">
-      <div className="min-w-0">
-        <header className="flex flex-col gap-4">
-          <h1 className="display text-[2.75rem] sm:text-[4rem]">Semaine du {shortDay(menu.week_start)}</h1>
-          {menu.status === "cancelled" ? (
-            <p className="max-w-[40rem] rounded-label border border-piment bg-papier px-4 py-3">
-              Menu annulé : moins de {menu.min_dishes ?? 4} plats ont été commandés cette semaine, le traiteur ne cuisine
-              pas. Aucune commande n'est due. Le prochain menu arrive bientôt.
-            </p>
-          ) : menu.is_open ? (
-            <p className="max-w-[40rem] text-lg">
-              Commandez avant le <strong>{deadline(menu.order_deadline)}</strong>{" "}
-              <span className="text-encre-douce">({timeLeft(menu.order_deadline)})</span>. Retrait{" "}
-              {slots.map((slot, index) => (
-                <span key={slot.number}>
-                  {index > 0 && " ou "}le {longDay(slot.date)}, {slot.window}
-                </span>
-              ))}
-              .
-            </p>
-          ) : (
-            <p className="max-w-[40rem] rounded-label border border-ligne-forte bg-papier px-4 py-3">
-              Les commandes de cette semaine sont fermées. Retrait{" "}
-              {slots.map((slot, index) => (
-                <span key={slot.number}>
-                  {index > 0 && " et "}le {longDay(slot.date)}, {slot.window}
-                </span>
-              ))}
-              . Le prochain menu arrive bientôt.
-            </p>
-          )}
-          {menu.status !== "cancelled" && <ThresholdMeter ordered={menu.dishes_ordered} min={menu.min_dishes ?? 4} />}
-          {menu.notes && <p className="text-encre-douce">{menu.notes}</p>}
-          {!readOnly && (
-            <div className="flex flex-wrap items-center gap-3">
-              <Button onClick={composeWeek} disabled={week.suggested_basket.length === 0}>
-                <Sparkles aria-hidden />
-                Composer ma semaine
-              </Button>
-              {dishes > 0 && (
-                <Button variant="ghost" onClick={() => setCart([])}>
-                  Vider le cabas
-                </Button>
-              )}
-            </div>
-          )}
+  if (step === "choose") {
+    const compatible = items.filter((item) => item.compatible);
+    const excluded = items.filter((item) => !item.compatible);
+    const reached = menu.dishes_ordered >= (menu.min_dishes ?? 4);
+    return (
+      <Page wide className="pb-44">
+        <Steps current="choose" />
+        <PageTitle intro={`${plural(items.length, "recette")} du traiteur ${menu.provider_name}. Un plat = ${PORTIONS_PER_DISH} repas.`}>
+          Ma semaine
+        </PageTitle>
+        <ActiveOrders />
+        <div className="mt-6 flex flex-col gap-4">
+          <MenuDates menu={menu} />
           <p className="text-sm text-encre-douce">
-            {plural(items.length, "plat")} au choix cette semaine, cuisinés par {menu.provider_name} et classés selon
-            vos goûts. Chaque plat contient {PORTIONS_PER_DISH} portions : choisissez-en 1 ou 2 ({PORTIONS_PER_DISH} ou{" "}
-            {MAX_DISHES * PORTIONS_PER_DISH} repas).
+            <span className="tabular font-semibold text-encre">{plural(menu.dishes_ordered, "plat")}</span>{" "}
+            {menu.dishes_ordered > 1 ? "commandés" : "commandé"} cette semaine.{" "}
+            {reached
+              ? "Le traiteur cuisine."
+              : `Le traiteur cuisine à partir de ${menu.min_dishes ?? 4} ; sinon vous êtes remboursé.`}
           </p>
-        </header>
+          {menu.notes && <p className="text-encre-douce">{menu.notes}</p>}
+          {week.suggested_basket.length > 0 && dishes === 0 && (
+            <Button variant="secondary" className="self-start" onClick={() => setCart(cartFromLines(week.suggested_basket).slice(0, MAX_DISHES))}>
+              <Sparkles aria-hidden />
+              Choisir pour moi
+            </Button>
+          )}
+        </div>
 
-        <section aria-label="Plats de la semaine" className="mt-8 grid gap-4 md:grid-cols-2">
+        <section aria-label="Recettes de la semaine" className="mt-8 grid gap-5 md:grid-cols-2">
           {compatible.map((item) => (
             <DishLabel
               key={item.menu_item_id}
@@ -292,283 +350,217 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
               quantity={countOf(item.menu_item_id)}
               onChange={(quantity) => setQuantity(item, quantity)}
               max={Math.min(MAX_DISHES - dishes + countOf(item.menu_item_id), item.remaining ?? MAX_DISHES)}
-              readOnly={readOnly}
             />
           ))}
         </section>
 
         {excluded.length > 0 && (
-          <details className="group mt-10">
-            <summary className="condensed cursor-pointer text-xl font-bold marker:text-encre-douce">
+          <details className="mt-10">
+            <summary className="condensed inline-flex min-h-11 cursor-pointer items-center text-lg font-bold">
               Écartés d'après votre profil ({excluded.length})
             </summary>
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <div className="mt-4 grid gap-5 md:grid-cols-2">
               {excluded.map((item) => (
                 <DishLabel key={item.menu_item_id} item={item} quantity={0} readOnly />
               ))}
             </div>
           </details>
         )}
-      </div>
 
-      <aside className="hidden lg:block" aria-label="Mon cabas">
-        <div className="sticky top-24">
-          <CabasPanel {...panelProps} />
-        </div>
-      </aside>
+        <ActionBar>
+          <div className="flex flex-col">
+            <DishCounter count={dishes} max={MAX_DISHES} />
+            <span className="text-sm text-encre-douce">{MAX_DISHES} plats maximum</span>
+          </div>
+          <Button size="lg" disabled={dishes === 0} onClick={() => setStep("pickup")}>
+            Continuer
+            {dishes > 0 && <span className="tabular">· {euros(total)}</span>}
+          </Button>
+        </ActionBar>
+      </Page>
+    );
+  }
 
-      {/* Phones: a bar above the navigation opens the cabas. */}
-      <div className="fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20 px-3 lg:hidden">
-        <Dialog open={sheetOpen} onOpenChange={setSheetOpen}>
-          <DialogTrigger asChild>
-            <button
-              type="button"
-              className="flex w-full items-center justify-between gap-3 rounded-panel border-2 border-encre bg-curcuma px-4 py-3 text-left shadow-[0_6px_0_#33203A]"
-            >
-              <span className="flex items-center gap-2">
-                <ShoppingBag className="size-5" aria-hidden />
-                <span className="condensed text-lg font-bold">
-                  {plural(dishes, "plat")} · {portions} repas sur {week.budget.meals_per_week}
-                </span>
-              </span>
-              <span className="tabular font-bold">{euros(total)}</span>
-              <span className="text-sm font-semibold underline underline-offset-4">
-                {order && !dirty ? "Ma commande" : "Voir le cabas"}
-              </span>
-            </button>
-          </DialogTrigger>
-          <DialogContent title="Mon cabas" variant="sheet">
-            <CabasPanel {...panelProps} bare />
-          </DialogContent>
-        </Dialog>
-      </div>
-    </div>
-  );
-}
+  if (step === "pickup") {
+    const sameDay = dishes > 1 && new Set(cart.map((pick) => pick.slot)).size === 1;
+    return (
+      <Page className="pb-44">
+        <Steps current="pickup" />
+        <PageTitle intro="Un jour de retrait par plat.">Retrait</PageTitle>
 
-function ThresholdMeter({ ordered, min }: { ordered: number; min: number }) {
-  const reached = ordered >= min;
-  return (
-    <div className="flex max-w-[40rem] flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span className="font-semibold">
-          {reached ? (
-            <>
-              <span className="tabular">{ordered}</span> plats commandés cette semaine (minimum {min})
-            </>
-          ) : (
-            <>
-              <span className="tabular">
-                {ordered} / {min}
-              </span>{" "}
-              plats commandés cette semaine
-            </>
-          )}
-        </span>
-        <span className={reached ? "text-basilic-fonce" : "text-encre-douce"}>
-          {reached ? "Le traiteur cuisine" : `Encore ${min - ordered} pour que le traiteur cuisine`}
-        </span>
-      </div>
-      <div className="h-2 overflow-hidden rounded-full bg-ligne" aria-hidden>
-        <div
-          className={cn("h-full rounded-full", reached ? "bg-basilic" : "bg-curcuma")}
-          style={{ width: `${Math.min(ordered / Math.max(min, 1), 1) * 100}%` }}
-        />
-      </div>
-      {!reached && (
-        <p className="text-xs text-encre-douce">
-          En dessous de {min} plats à la date limite, le menu est annulé et personne ne paie.
-        </p>
-      )}
-    </div>
-  );
-}
-
-function CabasPanel({
-  week,
-  profile,
-  cart,
-  byId,
-  onSlotChange,
-  dishes,
-  portions,
-  fee,
-  total,
-  delivery,
-  onDeliveryChange,
-  points,
-  dirty,
-  submitting,
-  onSubmit,
-  onCancel,
-  cancelling,
-  bare = false,
-}: {
-  week: Week;
-  profile: Profile;
-  cart: Cart;
-  byId: Map<number, WeekItem>;
-  onSlotChange: (index: number, slot: number) => void;
-  dishes: number;
-  portions: number;
-  fee: number;
-  total: number;
-  delivery: Delivery;
-  onDeliveryChange: (delivery: Delivery) => void;
-  points: CollectionPoint[];
-  dirty: boolean;
-  submitting: boolean;
-  onSubmit: () => void;
-  onCancel: () => void;
-  cancelling: boolean;
-  /** Inside the phone sheet: no frame and no title (the sheet has them). */
-  bare?: boolean;
-}) {
-  const menu = week.menu!;
-  const order = week.my_order;
-  const open = menu.is_open;
-  const homeAddress = [profile.address_line, `${profile.postal_code} ${profile.city}`.trim()].filter(Boolean).join(", ");
-  const canSubmit = open && dishes > 0 && (delivery.mode === "home" ? Boolean(homeAddress) : delivery.pointId !== null);
-  const slots = menu.slots;
-
-  return (
-    <div className={cn("flex flex-col gap-5", !bare && "rounded-panel border border-ligne-forte bg-papier p-5")}>
-      {(!bare || order) && (
-        <div className="flex items-baseline justify-between gap-3">
-          {!bare && <h2 className="condensed text-2xl font-bold">Mon cabas</h2>}
-          {order && <span className="text-sm text-encre-douce">Commande n°{order.id}</span>}
-        </div>
-      )}
-
-      {order && (
-        <p className={cn("rounded-label px-3 py-2 text-sm", dirty ? "bg-curcuma-clair" : "bg-basilic-clair text-basilic-fonce")}>
-          {dirty
-            ? "Vous avez modifié votre commande : enregistrez pour la mettre à jour."
-            : open
-              ? `Commande enregistrée. Modifiable jusqu'au ${deadline(menu.order_deadline)}.`
-              : `${order.tracking.label}.`}
-        </p>
-      )}
-
-      <CabasMeter
-        planned={week.budget.meals_per_week}
-        portions={portions}
-        total={total}
-        budget={toNumber(week.budget.weekly_budget)}
-      />
-
-      {cart.length > 0 ? (
-        <ul className="flex flex-col gap-3 border-t border-dashed border-ligne-forte pt-4 text-sm">
+        <div className="mt-6 flex flex-col gap-5">
           {cart.map((pick, index) => {
             const item = byId.get(pick.itemId);
             if (!item) return null;
             return (
-              <li key={`${pick.itemId}-${index}`} className="flex flex-col gap-1.5">
-                <span className="flex justify-between gap-3">
-                  <span>
-                    <span className="font-bold">1 plat</span> {item.dish.name}{" "}
-                    <span className="text-encre-douce">({PORTIONS_PER_DISH} portions)</span>
-                  </span>
-                  <span className="tabular shrink-0">{euros(item.unit_price)}</span>
-                </span>
-                {slots.length > 1 ? (
-                  <Select
-                    aria-label={`Créneau de retrait de ${item.dish.name}`}
-                    value={pick.slot}
-                    disabled={!open}
-                    onChange={(event) => onSlotChange(index, Number(event.target.value))}
-                  >
+              <Card key={`${pick.itemId}-${index}`}>
+                <ChoiceGroup legend={`${item.dish.name} · ${PORTIONS_PER_DISH} portions`}>
+                  <div className="flex flex-wrap gap-2">
                     {slots.map((slot) => (
-                      <option key={slot.number} value={slot.number}>
-                        Retrait {shortDay(slot.date)}, {slot.window}
-                      </option>
+                      <Chip
+                        key={slot.number}
+                        type="radio"
+                        name={`slot-${index}`}
+                        value={String(slot.number)}
+                        checked={pick.slot === slot.number}
+                        onChange={() =>
+                          setCart((current) => current.map((p, i) => (i === index ? { ...p, slot: slot.number } : p)))
+                        }
+                      >
+                        <span className="inline-block first-letter:uppercase">{compactDay(slot.date)}</span>
+                        {slot.window && <span className="font-normal text-encre-douce">{slot.window}</span>}
+                      </Chip>
                     ))}
-                  </Select>
-                ) : (
-                  <span className="text-encre-douce">
-                    Retrait le {longDay(slots[0].date)}, {slots[0].window}
-                  </span>
-                )}
-              </li>
+                  </div>
+                </ChoiceGroup>
+              </Card>
             );
           })}
-          {fee > 0 && (
-            <li className="flex justify-between gap-3 text-encre-douce">
-              <span>Livraison à domicile</span>
-              <span className="tabular">{euros(fee)}</span>
-            </li>
-          )}
-        </ul>
-      ) : (
-        <p className="text-sm text-encre-douce">
-          Ajoutez des plats, ou laissez « Composer ma semaine » remplir le cabas selon vos goûts et votre budget.
-        </p>
-      )}
 
-      <fieldset className="flex flex-col gap-2 border-t border-dashed border-ligne-forte pt-4" disabled={!open}>
-        <legend className="mb-2 text-sm font-semibold">Point relais</legend>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            name="mode"
-            className="size-4 accent-[#1E6B47]"
-            checked={delivery.mode === "pickup"}
-            onChange={() => onDeliveryChange({ ...delivery, mode: "pickup" })}
-          />
-          Point relais (gratuit)
-        </label>
-        {delivery.mode === "pickup" && (
-          <Select
-            aria-label="Point relais"
-            value={delivery.pointId ?? ""}
-            onChange={(event) => onDeliveryChange({ ...delivery, pointId: Number(event.target.value) || null })}
-          >
-            <option value="">Choisir un point relais</option>
-            {points.map((point) => (
-              <option key={point.id} value={point.id}>
-                {point.name}
-                {point.has_fridge ? "" : " (sans frigo : retrait pendant le créneau)"}
-              </option>
-            ))}
-          </Select>
-        )}
-        {menu.home_delivery_enabled && (
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="mode"
-              className="size-4 accent-[#1E6B47]"
-              checked={delivery.mode === "home"}
-              onChange={() => onDeliveryChange({ ...delivery, mode: "home" })}
+          <div role="note" className="flex items-start gap-3 rounded-label bg-bleu-clair px-4 py-3">
+            <Refrigerator className="mt-0.5 size-5 shrink-0 text-bleu-fonce" aria-hidden />
+            <p>
+              <strong>Un plat se conserve {FRIDGE_DAYS} jours au réfrigérateur.</strong>
+              {sameDay && ` ${dishes * PORTIONS_PER_DISH} repas le même jour, c'est beaucoup : choisissez deux jours si possible.`}
+            </p>
+          </div>
+
+          <Card>
+            <ChoiceGroup legend="Point relais">
+              <div className="flex flex-col gap-2">
+                {points.map((point) => {
+                  const checked = delivery.mode === "pickup" && delivery.pointId === point.id;
+                  return (
+                    <label
+                      key={point.id}
+                      className={cn(
+                        "flex min-h-14 cursor-pointer flex-col justify-center rounded-label border px-4 py-3 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-bleu-fonce",
+                        checked ? "border-encre bg-bleu" : "border-ligne-forte bg-papier hover:bg-bleu-clair",
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="point"
+                        className="sr-only"
+                        checked={checked}
+                        onChange={() => setDelivery({ mode: "pickup", pointId: point.id })}
+                      />
+                      <span className="font-semibold">{point.name}</span>
+                      <span className={cn("text-sm", checked ? "text-encre" : "text-encre-douce")}>
+                        {point.address}, {point.postal_code} {point.city}
+                        {point.has_fridge ? "" : " · sans frigo : venez pendant le créneau"}
+                      </span>
+                    </label>
+                  );
+                })}
+                {menu.home_delivery_enabled && (
+                  <label
+                    className={cn(
+                      "flex min-h-14 cursor-pointer flex-col justify-center rounded-label border px-4 py-3 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-bleu-fonce",
+                      delivery.mode === "home" ? "border-encre bg-bleu" : "border-ligne-forte bg-papier hover:bg-bleu-clair",
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="point"
+                      className="sr-only"
+                      checked={delivery.mode === "home"}
+                      onChange={() => setDelivery({ ...delivery, mode: "home" })}
+                    />
+                    <span className="font-semibold">À domicile (+{euros(menu.home_delivery_fee)})</span>
+                    <span className="text-sm">{homeAddress || "Ajoutez une adresse dans votre profil."}</span>
+                  </label>
+                )}
+              </div>
+            </ChoiceGroup>
+          </Card>
+
+          <Card className="flex flex-col gap-4">
+            <ul className="flex flex-col gap-1.5">
+              {lines.map((line) => (
+                <li key={`${line.item.menu_item_id}-${line.slot}`} className="flex justify-between gap-3">
+                  <span>
+                    {line.quantity} × {line.item.dish.name}
+                  </span>
+                  <span className="tabular">{euros(line.quantity * toNumber(line.item.unit_price))}</span>
+                </li>
+              ))}
+              {fee > 0 && (
+                <li className="flex justify-between gap-3 text-encre-douce">
+                  <span>Livraison à domicile</span>
+                  <span className="tabular">{euros(fee)}</span>
+                </li>
+              )}
+            </ul>
+            <p className="flex items-baseline justify-between gap-3 border-t border-ligne pt-3">
+              <span className="condensed text-xl font-bold">Total</span>
+              <span className="text-right">
+                <span className="tabular text-xl font-bold">{euros(total)}</span>
+                <span className="tabular block text-sm text-encre-douce">
+                  {euros(total / (dishes * PORTIONS_PER_DISH))} le repas
+                </span>
+              </span>
+            </p>
+            <BudgetMeter
+              spent={toNumber(week.budget.month_spent)}
+              order={total}
+              budget={toNumber(week.budget.monthly_budget)}
+              month={week.budget.month}
             />
-            À domicile (+{euros(menu.home_delivery_fee)})
-          </label>
-        )}
-        {delivery.mode === "home" && (
-          <p className="text-sm text-encre-douce">
-            {homeAddress || "Aucune adresse dans votre profil."}{" "}
-            <Link to="/profil" className="text-basilic underline underline-offset-4">
-              {homeAddress ? "Modifier" : "Ajouter une adresse"}
-            </Link>
-          </p>
-        )}
-      </fieldset>
-
-      {open && (
-        <div className="flex flex-col gap-2">
-          <Button size="lg" onClick={onSubmit} loading={submitting} disabled={!canSubmit || (order !== null && !dirty)}>
-            {order ? "Enregistrer les modifications" : `Valider ma commande, ${euros(total)}`}
-          </Button>
-          <p className="text-xs text-encre-douce">
-            Paiement à la remise des plats. Le paiement par carte en ligne arrive dans une prochaine version.
-          </p>
-          {order && (
-            <Button variant="link" size="sm" className="self-start" onClick={onCancel} loading={cancelling}>
-              Annuler ma commande
-            </Button>
-          )}
+          </Card>
         </div>
-      )}
-    </div>
+
+        <ActionBar>
+          <Button variant="ghost" onClick={() => setStep("choose")}>
+            <ArrowLeft aria-hidden />
+            Plats
+          </Button>
+          <Button size="lg" disabled={!placeChosen} onClick={() => setStep("pay")}>
+            Payer {euros(total)}
+          </Button>
+        </ActionBar>
+      </Page>
+    );
+  }
+
+  const point = points.find((p) => p.id === delivery.pointId);
+  return (
+    <Page>
+      <Steps current="pay" />
+      <PageTitle>Paiement</PageTitle>
+      <div className="mt-6 flex flex-col gap-5">
+        <Card className="flex flex-col gap-2">
+          <p className="flex items-center gap-2 font-semibold">
+            <CalendarClock className="size-5 shrink-0" aria-hidden />
+            {delivery.mode === "home" ? "Livraison à domicile" : point?.name}
+          </p>
+          <ul className="flex flex-col gap-1 text-[0.9375rem]">
+            {lines.map((line) => {
+              const slot = slots.find((s) => s.number === line.slot);
+              return (
+                <li key={`${line.item.menu_item_id}-${line.slot}`} className="flex justify-between gap-3">
+                  <span>
+                    {line.quantity} × {line.item.dish.name}
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap text-encre-douce">{slot ? compactDay(slot.date) : ""}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+        <Card>
+          <PaymentForm
+            amount={total}
+            submitting={placeOrder.isPending}
+            error={placeOrder.isError ? (placeOrder.error instanceof ApiError ? placeOrder.error.message : "Le paiement n'est pas passé.") : undefined}
+            onPay={pay}
+          />
+        </Card>
+        <Button variant="ghost" className="self-start" onClick={() => setStep("pickup")}>
+          <ArrowLeft aria-hidden />
+          Retrait
+        </Button>
+      </div>
+    </Page>
   );
 }

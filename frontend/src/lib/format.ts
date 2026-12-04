@@ -49,3 +49,16 @@ export function timeLeft(value: string, now = new Date()): string {
 export function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
   return `${count} ${count > 1 ? pluralForm : singular}`;
 }
+
+const compactDayFormat = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+const monthFormat = new Intl.DateTimeFormat("fr-FR", { month: "long" });
+
+/** "lun. 14 déc." : a pickup day in a small space (chip, table). */
+export function compactDay(value: string): string {
+  return compactDayFormat.format(parseDay(value));
+}
+
+/** "décembre" from the first day of a month ("2026-12-01"). */
+export function monthName(value: string): string {
+  return monthFormat.format(parseDay(value));
+}

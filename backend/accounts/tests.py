@@ -1,7 +1,7 @@
 from django.test import Client, TestCase
 from rest_framework.test import APIClient
 
-from config.testing import make_catalogue, make_point
+from config.testing import make_admin, make_catalogue, make_point
 
 PASSWORD = "un-mot-de-passe-solide-42"
 
@@ -64,6 +64,38 @@ class SignupAndProfileTests(TestCase):
         token = response.json()["meta"]["session_token"]
         response = client.get("/api/me/", HTTP_X_SESSION_TOKEN=token)
         self.assertEqual(response.json()["email"], "mobile@test.fr")
+
+    def test_one_login_opens_the_app_and_the_back_office(self):
+        """The administrator logs in once, in the app: the same session opens the back-office.
+        (The link given by the API is a path, so that it stays on the address of the app.)"""
+        make_admin("equipe@test.fr")
+        client = Client()
+        self.assertEqual(client.get("/cms/").status_code, 302)  # not connected: sent to the login page
+        login_page = client.get("/cms/login/")
+        self.assertContains(login_page, "Back-office Cabas")
+        self.assertNotContains(login_page, "Password")  # the login page is in French (cms/forms.py)
+        response = client.post(
+            "/_allauth/browser/v1/auth/login",
+            {"email": "equipe@test.fr", "password": PASSWORD},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        me = client.get("/api/me/").json()
+        self.assertEqual((me["role"], me["admin_url"]), ("admin", "/cms/"))
+        response = client.get(me["admin_url"])
+        self.assertEqual(response.status_code, 200)  # no second login
+        self.assertContains(response, "Retour au site")
+        # The home page shows the figures of Cabas, not the counters and the help of the CMS.
+        self.assertContains(response, "cabas-home")
+        self.assertNotContains(response, "w-summary")
+        self.assertNotContains(response, '"name": "help"')
+
+        # A student who logs in the same way is not let in.
+        student = Client()
+        student.post("/_allauth/browser/v1/auth/signup", {"email": "curieux@test.fr", "password": PASSWORD},
+                     content_type="application/json")
+        self.assertIsNone(student.get("/api/me/").json()["admin_url"])
+        self.assertNotEqual(student.get("/cms/").status_code, 200)
 
     def test_options_are_public(self):
         data = APIClient().get("/api/options/").json()

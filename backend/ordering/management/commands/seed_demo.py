@@ -1,7 +1,17 @@
 """Demo data for Cabas: allergens, tastes, ingredients with their prices, one caterer,
 14 dishes with their recipe (price computed from the ingredients), 4 points relais,
-4 weekly menus with the whole catalogue (2 delivered, 1 open, 1 draft), demo accounts, orders in dishes
-of 5 portions, ratings and the editorial pages.
+3 demo accounts (student, caterer, administrator), paid orders in dishes of 5 portions, ratings
+and the editorial pages.
+
+6 weekly menus of 10 recipes each, 7 days apart, all with the rule "orders close 7 days before
+the first pickup day" (see MENU_PLANS):
+  - 2 past menus, picked up and rated;
+  - 1 past menu cancelled because the threshold was not reached (orders refunded);
+  - 1 confirmed menu, picked up in the next days: the caterer can mark dishes ready / handed over;
+  - 1 open menu with 3 pickup days: the student can order;
+  - 1 draft.
+The confirmed and cancelled menus are produced by the real rules (services.close_menu), the
+payments by services.pay_order_demo.
 
 The ingredient prices are ESTIMATES of professional (Metro) prices, to replace with real
 price checks (back-office > Catalogue > Ingrédients, or `manage.py import_ingredients`).
@@ -26,6 +36,7 @@ from accounts.models import StudentProfile, User
 from catalogue.models import Allergen, Diet, Dish, DishIngredient, Ingredient, PricingSettings, Provider, Tag
 from cms.models import ContentPage
 from ordering.models import (
+    ORDER_LEAD_DAYS,
     CollectionPoint,
     DeliveryMode,
     Issue,
@@ -35,6 +46,7 @@ from ordering.models import (
     Rating,
     WeeklyMenu,
 )
+from ordering.services import close_menu, pay_order_demo
 
 DEMO_DOMAIN = "cabas.local"
 SYNTHETIC_DOMAIN = "demo.cabas.local"
@@ -194,7 +206,7 @@ RECIPES = {
 CROUS, HOUSE, SCHOOL = "crous", "student_house", "school"
 POINTS = [
     ("Résidence Crous Grenelle (démo)", CROUS, "Quai de Grenelle", "75015", "Paris", "48.851600", "2.286500",
-     "Jours de retrait, 18h – 20h", "Loge de la résidence : présentez votre numéro de commande.", True),
+     "Jours de retrait, 18h – 20h", "Loge de la résidence : donnez votre code de retrait.", True),
     ("Maison des étudiants Paris 13 (démo)", HOUSE, "Avenue de France", "75013", "Paris", "48.830300", "2.377000",
      "Jours de retrait, 17h – 20h", "Frigo Cabas au rez-de-chaussée, à côté de la cafétéria.", True),
     ("Résidence Crous Jourdan (démo)", CROUS, "Boulevard Jourdan", "75014", "Paris", "48.819500", "2.337800",
@@ -202,6 +214,25 @@ POINTS = [
     ("Maison de l'étudiant Saint-Denis (démo)", HOUSE, "Rue de la Liberté", "93200", "Saint-Denis", "48.944900",
      "2.363700", "Jours de retrait, 12h – 14h", "Local de l'association étudiante, bâtiment A.", True),
 ]
+
+# The 6 menus of the demo. Each one proposes 10 of the 14 recipes of the catalogue (at least one
+# vegetarian): key, first pickup day (days from today), other pickup days (days after the first),
+# recipes left out that week.
+MENU_PLANS = [
+    ("past2", -18, [3], {"Brandade de cabillaud", "Lasagnes ricotta-épinards", "Nouilles sautées au poulet",
+                         "Petit salé aux lentilles"}),
+    ("cancelled", -11, [3], {"Pâtes bolognaise", "Poulet basquaise, riz", "Hachis parmentier",
+                             "Tajine de légumes, semoule"}),
+    ("past1", -4, [3], {"Gratin de pâtes aux légumes", "Dal de lentilles corail, riz", "Hachis parmentier",
+                        "Petit salé aux lentilles"}),
+    ("confirmed", 3, [3], {"Chili sin carne, riz", "Curry de pois chiches et épinards, semoule",
+                           "Brandade de cabillaud", "Petit salé aux lentilles"}),
+    ("open", 10, [2, 4], {"Pâtes bolognaise", "Mafé de poulet, riz", "Nouilles sautées au poulet",
+                          "Gratin de pâtes aux légumes"}),
+    ("draft", 17, [3], {"Curry de poulet, riz basmati", "Chili sin carne, riz", "Dal de lentilles corail, riz",
+                        "Lasagnes ricotta-épinards"}),
+]
+OPEN_MENU_CAPS = {"Brandade de cabillaud": 3}  # capacity of the caterer, in dishes
 
 FIRST_NAMES = ["Inès", "Lucas", "Yasmine", "Hugo", "Chloé", "Mamadou", "Léa", "Nathan", "Sarah", "Adam",
                "Manon", "Rayan", "Emma", "Théo", "Aïcha", "Louis", "Jade", "Karim", "Zoé", "Enzo",
@@ -214,21 +245,22 @@ PAGES = [
     ("À propos de Cabas", "a-propos",
      "Cabas aide les étudiants à manger des repas complets toute la semaine, sans cuisiner, pour moins de 200 € par mois.",
      "<p>Cabas est né d'un constat de notre questionnaire : la moitié des étudiants interrogés sautent des repas au moins un jour par mois, d'abord par manque de temps et de fatigue, ensuite par manque d'argent.</p>"
-     "<p>Chaque semaine, un traiteur partenaire propose sa carte : une quinzaine de plats, avec ou sans viande. Vous choisissez un ou deux plats de 5 portions, soit 5 ou 10 repas. Les commandes de tous les étudiants sont regroupées et le traiteur cuisine en grande quantité : c'est ce qui permet des prix bas. Il dépose les plats dans un point relais (résidence Crous, maison étudiante), où vous les récupérez.</p>"
+     "<p>Chaque semaine, un traiteur partenaire propose une dizaine de plats, avec ou sans viande. Vous choisissez un ou deux plats de 5 portions, soit 5 ou 10 repas. Les commandes de tous les étudiants sont regroupées et le traiteur cuisine en grande quantité : c'est ce qui permet des prix bas. Il dépose les plats dans un point relais (résidence Crous, maison étudiante), où vous les récupérez.</p>"
      "<p>Cabas est un projet de fin d'études d'élèves ingénieurs de l'ECE Paris (2026-2027).</p>"),
     ("Comment ça marche ?", "comment-ca-marche",
      "Quatre étapes, cinq minutes par semaine.",
-     "<ol><li><b>Créez votre profil</b> : régime, allergies, goûts, budget par semaine et nombre de plats (1 ou 2).</li>"
-     "<li><b>Choisissez vos plats</b> : 1 ou 2 plats de 5 portions dans la carte du traiteur, classée selon vos goûts. Ceux qui ne vous conviennent pas sont écartés. Un bouton compose votre semaine en un clic, dans votre budget.</li>"
-     "<li><b>Validez avant la date limite</b> : vous pouvez modifier ou annuler votre commande jusque-là. Le traiteur cuisine si au moins 4 plats sont commandés dans la semaine, sinon la commande est annulée.</li>"
-     "<li><b>Récupérez vos plats</b> au point relais, au créneau choisi (un plat se garde 3 jours, d'où deux créneaux par semaine), et notez-les : vos notes améliorent les recommandations.</li></ol>"),
+     "<ol><li><b>Créez votre profil</b> : régime, allergies, goûts et point relais.</li>"
+     "<li><b>Choisissez vos plats</b> : 2 plats maximum de 5 portions, classés selon vos goûts. Ceux qui ne conviennent pas à votre régime ou à vos allergies sont écartés. Vous choisissez un jour de retrait pour chaque plat.</li>"
+     "<li><b>Payez avant la date limite</b>, 7 jours avant le premier retrait. Vous pouvez annuler jusque-là : vous êtes remboursé. Le traiteur cuisine si au moins 4 plats sont commandés ; sinon la commande est annulée et remboursée.</li>"
+     "<li><b>Récupérez vos plats</b> au point relais avec votre code de retrait, le jour choisi. Un plat se conserve 3 jours au réfrigérateur. Notez-les : vos notes améliorent les recommandations.</li></ol>"),
     ("Questions fréquentes", "faq",
      "Les réponses aux questions que l'on nous pose le plus.",
-     "<h3>Combien ça coûte ?</h3><p>Chaque plat a son prix, calculé à partir de ses ingrédients et du temps du traiteur : environ 2,60 à 3,90 € le repas, soit 13 à 20 € le plat de 5 portions.</p>"
+     "<h3>Combien ça coûte ?</h3><p>Chaque plat a son prix, calculé à partir de ses ingrédients et du temps du traiteur : environ 2,60 à 3,90 € le repas, soit 13 à 20 € le plat de 5 portions. Avec 2 plats par semaine, le mois reste sous 200 €.</p>"
      "<h3>Et si j'ai une allergie ?</h3><p>Déclarez-la dans votre profil : les plats qui contiennent cet allergène ne vous sont plus proposés et ne peuvent pas être commandés. Les 14 allergènes réglementaires sont indiqués sur chaque plat.</p>"
-     "<h3>Combien de temps se conservent les plats ?</h3><p>Trois jours au réfrigérateur (0 à 4 °C). C'est pourquoi il y a deux créneaux de retrait par semaine : un plat en début de semaine, l'autre trois jours plus tard.</p>"
-     "<h3>Comment payer ?</h3><p>Dans cette première version, le paiement se fait à la remise des plats. Le paiement par carte en ligne arrive bientôt.</p>"
-     "<h3>Je peux annuler ?</h3><p>Oui, jusqu'à la date limite de commande de la semaine.</p>"),
+     "<h3>Combien de temps se conservent les plats ?</h3><p>Trois jours au réfrigérateur (0 à 4 °C). C'est pourquoi le traiteur propose 2 ou 3 jours de retrait : vous choisissez le jour de chaque plat.</p>"
+     "<h3>Comment payer ?</h3><p>Par carte, au moment de commander. Cette version est une démonstration : le paiement est simulé, aucune somme n'est débitée et aucun numéro de carte n'est enregistré.</p>"
+     "<h3>Je peux annuler ?</h3><p>Oui, jusqu'à la date limite de commande : la commande est remboursée. Une commande payée ne se modifie pas : annulez-la puis recommandez.</p>"
+     "<h3>Et si trop peu d'étudiants commandent ?</h3><p>En dessous de 4 plats commandés à la date limite, le traiteur ne cuisine pas : votre commande est annulée et remboursée.</p>"),
     ("Mentions légales", "mentions-legales",
      "Projet étudiant, version de démonstration.",
      "<p>Cabas est un projet de fin d'études. Cette version de démonstration ne vend aucun repas : les traiteurs, points relais, prix et comptes présents sont fictifs.</p>"
@@ -277,17 +309,37 @@ class Command(BaseCommand):
         synthetic = self.create_synthetic_students(points, tags, allergens)
 
         menus = self.create_menus(provider, dishes, points)
-        past2, past1, current, _draft = menus
-        self.fill_week(past2, synthetic[:18], paid=True)
-        self.fill_week(past1, synthetic[4:], paid=True)
-        # The demo student received both dishes of the last two weeks (and rates some in create_ratings).
-        for menu, (first, second) in (
-            (past2, ("Curry de poulet, riz basmati", "Chili sin carne, riz")),
-            (past1, ("Mafé de poulet, riz", "Curry de pois chiches et épinards, semoule")),
-        ):
+        past2, cancelled, past1 = menus["past2"], menus["cancelled"], menus["past1"]
+        confirmed, current = menus["confirmed"], menus["open"]
+
+        def demo_order(menu, first, second=None):
+            """Order of the demo student: one dish per pickup day."""
             items = {item.dish.name: item for item in menu.items.select_related("dish")}
-            self.create_order(student, menu, [(items[first], 1, 1), (items[second], 1, 2)], paid=True)
+            lines = [(items[first], 1, 1)] + ([(items[second], 1, 2)] if second else [])
+            return self.create_order(student, menu, lines)
+
+        # Two past weeks: threshold reached, dishes handed over (the demo student rates some below).
+        self.fill_week(past2, synthetic[:18])
+        demo_order(past2, "Curry de poulet, riz basmati", "Chili sin carne, riz")
+        self.deliver(past2)
+        self.fill_week(past1, synthetic[4:])
+        demo_order(past1, "Mafé de poulet, riz", "Curry de pois chiches et épinards, semoule")
+        self.deliver(past1)
+
+        # A week with too few orders (2 dishes for a threshold of 4): cancelled and refunded.
+        demo_order(cancelled, "Dal de lentilles corail, riz")
+        other_item = cancelled.items.select_related("dish").get(dish__name="Chili sin carne, riz")
+        self.create_order(synthetic[0], cancelled, [(other_item, 1, 1)])
+        close_menu(cancelled)
+
+        # The week being prepared: threshold reached, the caterer has dishes to mark ready / handed over.
+        self.fill_week(confirmed, synthetic[2:14])
+        demo_order(confirmed, "Poulet basquaise, riz", "Lasagnes ricotta-épinards")
+        close_menu(confirmed)
+
+        # The open week: other students already ordered, the demo student has not yet.
         self.fill_week(current, synthetic[:8])
+
         self.create_ratings(synthetic, student, dishes)
         self.create_issue(past1)
         self.create_pages()
@@ -298,7 +350,10 @@ class Command(BaseCommand):
             f"  Administrateur : {admin.email}  ·  Prestataire : {provider_user.email}  ·  Étudiant : {student.email}\n"
             f"  Mot de passe des trois comptes : {password}\n"
             f"  Menu ouvert : {current} (commandes jusqu'au {timezone.localtime(current.order_deadline):%d/%m à %Hh%M}, "
-            f"{current.dishes_ordered()} plats commandés pour un seuil de {current.min_dishes})\n"
+            f"premier retrait le {current.delivery_date:%d/%m}, {current.dishes_ordered()} plats commandés pour un "
+            f"seuil de {current.min_dishes})\n"
+            f"  Menu confirmé, à préparer : {confirmed} (retraits à partir du {confirmed.delivery_date:%d/%m})\n"
+            f"  Menu annulé faute de seuil : {cancelled} (commandes remboursées)\n"
             f"  Prix des plats de 5 portions calculés depuis les ingrédients : de {prices[0]} € à {prices[-1]} €"
         )
 
@@ -390,42 +445,44 @@ class Command(BaseCommand):
         return users
 
     def create_menus(self, provider, dishes, points):
-        """4 weeks with the whole catalogue of the caterer, 2 pickup slots 3 days apart."""
-        now = timezone.localtime()
-        deadline_day = (now + timedelta(days=2)).date()
-        deadline = timezone.make_aware(datetime.combine(deadline_day, time(23, 59)))
-        slot_1 = deadline_day + timedelta(days=1)
-        week_start = slot_1 - timedelta(days=slot_1.weekday())
+        """The 6 menus of MENU_PLANS, by key. Each one is created published (the draft apart)
+        and follows the rules of the back-office: orders close ORDER_LEAD_DAYS (7) days before
+        the first pickup day, 2 or 3 pickup days, the week starts on the Monday of the first one.
+        handle() then closes the past ones with the real rules."""
+        today = timezone.localdate()
         by_name = {d.name: d for d in dishes}
-        names = [d.name for d in sorted(dishes, key=lambda d: d.price)]  # all the catalogue, cheapest first
-        plans = [
-            (-14, WeeklyMenu.Status.ARCHIVED, {}),
-            (-7, WeeklyMenu.Status.ARCHIVED, {}),
-            (0, WeeklyMenu.Status.PUBLISHED, {"Brandade de cabillaud": 3}),  # capacity of the caterer, in dishes
-            (7, WeeklyMenu.Status.DRAFT, {}),
-        ]
-        menus = []
-        for offset, status, caps in plans:
+        names = [d.name for d in sorted(dishes, key=lambda d: d.price)]  # cheapest first
+        menus = {}
+        for key, first_in_days, next_days, left_out in MENU_PLANS:
+            first = today + timedelta(days=first_in_days)
+            others = [first + timedelta(days=n) for n in next_days]
+            deadline_day = first - timedelta(days=ORDER_LEAD_DAYS)
             menu = WeeklyMenu.objects.create(
                 provider=provider,
-                week_start=week_start + timedelta(days=offset),
-                order_deadline=deadline + timedelta(days=offset),
-                delivery_date=slot_1 + timedelta(days=offset),
+                week_start=first - timedelta(days=first.weekday()),
+                order_deadline=timezone.make_aware(datetime.combine(deadline_day, time(23, 59))),
+                delivery_date=first,
                 delivery_window="18h – 20h",
-                second_delivery_date=slot_1 + timedelta(days=offset + 3),
+                second_delivery_date=others[0],
                 second_delivery_window="18h – 20h",
-                status=status,
-                notes="Menu de démonstration." if status == WeeklyMenu.Status.PUBLISHED else "",
+                third_delivery_date=others[1] if len(others) > 1 else None,
+                third_delivery_window="12h – 14h",
+                status=WeeklyMenu.Status.DRAFT if key == "draft" else WeeklyMenu.Status.PUBLISHED,
+                notes="Menu de démonstration." if key == "open" else "",
             )
             menu.collection_points.set(points)
             menu.save()
-            for position, name in enumerate(names):
+            caps = OPEN_MENU_CAPS if key == "open" else {}
+            for position, name in enumerate(n for n in names if n not in left_out):
                 MenuItem.objects.create(menu=menu, dish=by_name[name], sort_order=position, max_dishes=caps.get(name))
-            menus.append(menu)
+            if key != "draft":
+                assert menu.menu_problems() == [], menu.menu_problems()  # the demo follows the back-office rules
+            menus[key] = menu
         return menus
 
     def basket_for(self, user, menu):
-        """The dishes a synthetic student would take: (menu item, dishes, slot) lines, within their budget."""
+        """The dishes a synthetic student would take: (menu item, dishes, pickup day) lines,
+        within their budget, one dish per pickup day."""
         from catalogue.models import diet_allows
 
         profile = user.student_profile
@@ -433,39 +490,60 @@ class Command(BaseCommand):
         items = [
             i for i in menu.items.select_related("dish").prefetch_related("dish__allergens")
             if diet_allows(i.dish, profile.diet) and not allergen_ids & {a.id for a in i.dish.allergens.all()}
+            and (i.max_dishes is None or i.remaining_dishes() > 0)
         ]
         self.rng.shuffle(items)
+        days = sorted(self.rng.sample([slot["number"] for slot in menu.slots], k=profile.dishes_per_week))
         lines, budget = [], profile.weekly_budget
-        for slot in range(1, profile.dishes_per_week + 1):
+        for index, day in enumerate(days):
             affordable = [i for i in items if i.unit_price <= budget]
             if not affordable:
                 break
-            item = affordable[(slot - 1) % len(affordable)]
-            lines.append((item, 1, slot))
+            item = affordable[index % len(affordable)]
+            lines.append((item, 1, day))
             budget -= item.unit_price
         return lines
 
-    def create_order(self, user, menu, lines, paid=False):
+    def create_order(self, user, menu, lines):
+        """A paid order. The demo payment gives it its reference and its pickup code; it is
+        dated a few days before the deadline of its menu (or a few hours ago for the open menu)."""
         profile = user.student_profile
         order = Order.objects.create(
             student=user, menu=menu, delivery_mode=DeliveryMode.PICKUP, collection_point=profile.collection_point,
-            payment_status=Order.PaymentStatus.PAID if paid else Order.PaymentStatus.PENDING,
         )
         for item, quantity, slot in lines:
             OrderLine.objects.create(order=order, menu_item=item, dish=item.dish, dish_name=item.dish.name,
                                      unit_price=item.unit_price, quantity=quantity, slot=slot)
         order.recompute_total()
+        pay_order_demo(order)
+        latest = min(menu.order_deadline, timezone.now())
+        when = latest - timedelta(hours=self.rng.randint(2, 96))
+        Order.objects.filter(pk=order.pk).update(created_at=when, paid_at=when)
         return order
 
-    def fill_week(self, menu, synthetic, paid=False):
+    def fill_week(self, menu, synthetic):
         for user in synthetic:
             lines = self.basket_for(user, menu)
             if lines:
-                self.create_order(user, menu, lines, paid=paid)
+                self.create_order(user, menu, lines)
+
+    def deliver(self, menu):
+        """A past week: threshold reached (real rule), every dish made ready then handed over
+        on its pickup day, and the menu archived."""
+        status = close_menu(menu)
+        assert status == WeeklyMenu.Status.SENT, f"{menu} : seuil non atteint dans la démo"
+        for slot in menu.slots:
+            ready = timezone.make_aware(datetime.combine(slot["date"], time(16, 0)))
+            OrderLine.objects.filter(order__menu=menu, order__status=Order.Status.CONFIRMED, slot=slot["number"]).update(
+                ready_at=ready, picked_up_at=ready + timedelta(hours=2, minutes=self.rng.randint(5, 55))
+            )
+        menu.status = WeeklyMenu.Status.ARCHIVED
+        menu.save(update_fields=["status", "updated_at"])
+
     def create_ratings(self, synthetic, student, dishes):
-        received = OrderLine.objects.filter(order__menu__delivery_date__lt=timezone.localdate()).values_list(
-            "order__student_id", "dish_id"
-        ).distinct()
+        received = OrderLine.objects.filter(
+            order__status=Order.Status.CONFIRMED, order__menu__delivery_date__lt=timezone.localdate()
+        ).values_list("order__student_id", "dish_id").distinct()
         users = {u.id: u for u in synthetic}
         dish_by_id = {d.id: d for d in dishes}
         for user_id, dish_id in received:

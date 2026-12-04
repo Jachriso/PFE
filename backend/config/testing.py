@@ -39,23 +39,27 @@ def make_point(name="Point test"):
     )
 
 
-def make_menu(provider, dishes, *, open=True, delivered=False, caps=None, week_offset=0, points=()):
-    """A published menu. Prices of the dishes are for a dish of 5 portions; caps in dishes."""
+def make_menu(provider, dishes, *, open=True, delivered=False, caps=None, week_offset=0, points=(), slots=2):
+    """A published menu. Prices of the dishes are for a dish of 5 portions; caps in dishes.
+
+    Orders close 7 days before the first pickup day (rule of the back-office); 2 pickup days
+    3 days apart, a third one 2 days later with slots=3.
+    """
     now = timezone.now()
     caps = caps or {}
     if delivered:
-        deadline, delivery = now - timedelta(days=5), timezone.localdate() - timedelta(days=2)
-        status = WeeklyMenu.Status.ARCHIVED
+        deadline, status = now - timedelta(days=9), WeeklyMenu.Status.ARCHIVED  # first pickup 2 days ago
     else:
         deadline = now + timedelta(days=2) if open else now - timedelta(hours=1)
-        delivery = timezone.localdate() + timedelta(days=4)
         status = WeeklyMenu.Status.PUBLISHED
+    delivery = timezone.localdate(deadline) + timedelta(days=7)
     menu = WeeklyMenu.objects.create(
         provider=provider,
         week_start=timezone.localdate() + timedelta(days=7 * week_offset),
         order_deadline=deadline,
         delivery_date=delivery,
         second_delivery_date=delivery + timedelta(days=3),
+        third_delivery_date=delivery + timedelta(days=5) if slots == 3 else None,
         status=status,
         home_delivery_enabled=True,
         home_delivery_fee=Decimal("2.50"),
@@ -80,3 +84,15 @@ def make_student(email="etudiant@test.fr", *, diet=Diet.NONE, liked=(), allergen
         profile.liked_tags.set([tags[t] for t in liked])
     profile.allergens.set(list(allergens))
     return user
+
+
+def make_provider_user(provider, email="traiteur@test.fr"):
+    """A caterer account: a user linked to a Provider. It never orders."""
+    user = User.objects.create_user(email=email, password=PASSWORD, first_name="Léa", last_name="Traiteur")
+    provider.members.add(user)
+    return user
+
+
+def make_admin(email="admin@test.fr"):
+    """A member of the team, with access to the back-office. It never orders."""
+    return User.objects.create_superuser(email=email, password=PASSWORD)

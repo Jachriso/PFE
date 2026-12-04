@@ -1,0 +1,10 @@
+{% extends "wagtailadmin/login.html" %}
+{% load static cabas_admin %}
+{# Shown only to someone who is not connected: the session of the app also opens the back-office. #}
+{% block branding_login %}Back-office Cabas{% endblock %}
+{% block below_login %}
+  <p class="cabas-login-back"><a href="{% cabas_site_url %}">Retour au site</a></p>
+{% endblock %}
+{% block branding_logo %}
+  <div class="cabas-login-logo"><img src="{% static 'cms/cabas-logo.svg' %}" alt="Cabas"></div>
+{% endblock %}

@@ -1,47 +1,67 @@
 # Cabas
 
 Application web et mobile qui permet aux étudiants de commander leurs repas de la semaine.
-Les commandes de tous les étudiants sont regroupées et envoyées à un traiteur (prestataire externe),
-qui cuisine en grande quantité. Les étudiants récupèrent leurs plats dans un point de collecte
-ou se les font livrer.
+Un traiteur professionnel cuisine des plats de 5 portions. Les étudiants les retirent en point
+relais. Budget visé : 200 € par mois maximum.
 
 Projet de fin d'études, ECE Paris, 2026-2027. Le moteur de recommandation reprend la formule de
 notre projet précédent, StudEat (dossier [`studeat/`](studeat/)).
 
 ---
 
-## Ce que fait la V1
+## Ce que fait l'appli
+
+Trois profils. Chacun a sa page d'accueil et ses onglets. Le blocage est fait par l'API
+(réponse 403), pas seulement en cachant les onglets.
+
+| Profil | Page d'accueil | Onglets | Commande ? |
+|---|---|---|---|
+| Étudiant | `/semaine` | Ma semaine · Mes commandes · Profil | Oui, lui seul |
+| Traiteur | `/prestataire` | Commandes reçues · Profil | Non |
+| Administrateur | `/admin` | Administration · Profil | Non |
 
 **Étudiant** (appli web, PWA installable, appli Android / iOS)
 
-- Compte réutilisable : inscription, connexion, mot de passe oublié.
-- Profil rempli une fois : régime, allergies (les 14 allergènes réglementaires), goûts, budget
-  par semaine, nombre de repas, point de collecte ou adresse de livraison.
-- Menu de la semaine classé pour lui, avec la raison de chaque recommandation
-  (« Vous aimez : poulet, riz », « Vous l'avez noté 5/5 »). Les plats incompatibles avec son
-  régime ou ses allergies sont écartés et ne peuvent pas être commandés.
-- Bouton « Composer ma semaine » : remplit le cabas avec les meilleurs plats, dans son budget.
-- Commande avant la date limite, modifiable ou annulable jusque-là. Point de collecte ou livraison
-  à domicile (avec frais).
-- Historique des commandes avec suivi, notes des plats reçus (elles améliorent les
-  recommandations suivantes) et « Signaler un problème ».
+- Compte : inscription, connexion, mot de passe oublié.
+- Profil rempli une fois : régime, allergies (les 14 allergènes réglementaires), goûts, point relais.
+- « Ma semaine » : une dizaine de plats classés pour lui, allergènes affichés sur chaque plat.
+  Les plats incompatibles avec son régime ou ses allergies ne peuvent pas être commandés.
+- Commande en 3 écrans : choisir ses plats, choisir un jour de retrait par plat et le point relais,
+  payer.
+- Après le paiement : récapitulatif avec un code de retrait.
+- « Mes commandes » : suivi en 4 étapes (commandé, confirmé, prêt, retiré), notes des plats
+  retirés, « Signaler un problème ».
 
-**Prestataire** (espace dans l'appli)
+**Traiteur** (espace dans l'appli)
 
-- Commande groupée de chaque semaine : portions par plat et par point de collecte, liste de remise
-  des sacs, exports CSV (bon de production, liste de remise).
+- Commandes reçues par jour de retrait et par point relais : plats à préparer, étudiants à servir
+  avec leur code de retrait.
+- Boutons « Prêt » puis « Remis » sur chaque plat. Exports CSV (bon de production, liste de remise).
 
-**Administrateur** (back-office Wagtail, `/cms/`)
+**Administrateur** (page Administration de l'appli, puis back-office Wagtail `/cms/`)
 
-- Tableau de bord de la semaine : commandes, portions, montant, production par plat, liste de
-  remise, exports CSV, plats sous 3/5, signalements à traiter.
-- Gestion des menus de la semaine, plats, prestataires, points de collecte, commandes (filtres,
-  export), étudiants inscrits et comptes, signalements, notes.
-- Pages éditoriales (À propos, FAQ, mentions légales) avec brouillons et historique, affichées
-  dans l'appli.
+- Une seule connexion : la session de l'appli ouvre le back-office. Lien « Retour au site » dans
+  le back-office.
+- Tableau de bord : 4 chiffres clés (commandes, plats et seuil, montant, signalements), production
+  par jour de retrait, liste de remise.
+- Gestion des comptes, menus, plats, allergènes, traiteurs, points relais, commandes, signalements.
+- Pages éditoriales (À propos, FAQ, mentions légales).
 
-Le paiement se fait à la remise dans cette V1. Le paiement par carte (Stripe) est prévu : les
-commandes ont déjà un statut de paiement et une référence de paiement.
+### Règles de commande
+
+| Règle | Détail |
+|---|---|
+| Plats | Une dizaine par menu. **2 plats maximum** par étudiant, 5 portions par plat. |
+| Date limite | 7 jours avant le premier retrait. Vérifiée à l'enregistrement du menu dans le back-office. |
+| Jours de retrait | 2 ou 3 par menu. L'étudiant choisit un jour par plat. Un plat se conserve 3 jours au réfrigérateur. |
+| Paiement | **De démonstration** : aucun service de paiement n'est appelé. Le formulaire carte est vérifié dans le navigateur et n'est jamais envoyé au serveur : aucun numéro de carte en base ni dans les journaux. |
+| Commande payée | Elle ne se modifie plus. Elle s'annule jusqu'à la date limite (paiement remboursé), puis se repasse. |
+| Seuil | 4 plats commandés au total sur le menu. Atteint : menu confirmé, envoyé au traiteur. Non atteint : menu et commandes annulés, paiements remboursés. |
+| Clôture | Faite toute seule à l'ouverture des pages une fois la date limite passée, ou avec `python manage.py close_menus`. |
+| Budget | Prix par repas affiché, et total du mois face au plafond de 200 € (`CABAS_MONTHLY_BUDGET`). Un dépassement est signalé, il ne bloque pas. |
+
+Le code de ces règles : [`backend/ordering/services.py`](backend/ordering/services.py) et
+[`backend/ordering/models.py`](backend/ordering/models.py).
 
 ---
 
@@ -101,28 +121,44 @@ npm install
 npm run dev
 ```
 
-Ouvrir **http://localhost:5173**. En développement, Vite transmet `/api` et `/_allauth` à Django :
-le navigateur ne voit qu'une seule adresse.
+Ouvrir **http://localhost:5173**. En développement, Vite transmet à Django l'API, les comptes
+et le back-office (`/api`, `/_allauth`, `/cms`, `/static`, `/media`, `/documents`,
+`/django-admin`) : le navigateur ne voit qu'une seule adresse, donc une seule connexion.
 
 | Adresse | Contenu |
 |---|---|
-| http://localhost:5173 | L'appli (étudiant, prestataire) |
-| http://localhost:8000/cms/ | Back-office Wagtail (administrateurs) |
+| http://localhost:5173 | L'appli (étudiant, traiteur, administrateur) |
+| http://localhost:5173/cms/ | Back-office Wagtail, avec la même connexion que l'appli |
 | http://localhost:8000/api/docs/ | Documentation interactive de l'API |
+
+Toujours passer par `localhost:5173` pour le back-office. Sur `localhost:8000/cms/` ou
+`127.0.0.1`, le navigateur n'envoie pas le cookie de l'appli et Wagtail redemande une connexion.
+En production, la même règle s'applique : l'appli et ces chemins doivent être servis sur un seul
+domaine.
 
 ### Comptes de démonstration
 
 Créés par `python manage.py seed_demo`, tous avec le mot de passe `cabas-demo-2026`
 (modifiable avec `--password` ou la variable `CABAS_DEMO_PASSWORD`).
 
-| Profil | E-mail | Où se connecter |
+| Profil | E-mail | Arrive sur |
 |---|---|---|
-| Étudiant | `etudiant@cabas.local` | l'appli |
-| Prestataire | `prestataire@cabas.local` | l'appli, onglet « Prestataire » |
-| Administrateur | `admin@cabas.local` | `/cms/` (et l'appli) |
+| Étudiant | `etudiant@cabas.local` | Ma semaine |
+| Traiteur | `prestataire@cabas.local` | Commandes reçues |
+| Administrateur | `admin@cabas.local` | Administration, puis le back-office sans se reconnecter |
 
-La démo contient 14 plats, 4 points de collecte fictifs, un menu ouvert, deux semaines passées
-(avec commandes et notes de 24 étudiants fictifs) et un menu en brouillon.
+La démo contient 14 recettes (10 par menu), 4 points relais fictifs, 24 étudiants fictifs et
+6 menus :
+
+| Menu | À quoi il sert |
+|---|---|
+| 2 semaines passées | Commandes retirées et notées. |
+| 1 semaine annulée | Seuil non atteint : commande de l'étudiant de démo annulée et remboursée. |
+| 1 semaine confirmée | Retraits dans les prochains jours : pour tester « Prêt » puis « Remis ». |
+| 1 menu ouvert | 3 jours de retrait : pour commander et payer. |
+| 1 brouillon | À publier depuis le back-office. |
+
+Pour payer, le bouton « Remplir avec une carte de test » remplit le formulaire.
 `python manage.py seed_demo --reset` efface les données métier et recrée la démo.
 
 ### Avec PostgreSQL
@@ -201,7 +237,7 @@ partie cosinus, avec la même formule.
 
 ```powershell
 cd backend
-python manage.py test                 # 30 tests : API, règles de commande, recommandation, back-office
+python manage.py test                 # 65 tests : rôles, commande, paiement, suivi, recommandation, back-office
 
 cd frontend
 npm run lint
@@ -231,18 +267,21 @@ npm run gen:api                       # régénère src/api/schema.d.ts
 ```
 backend/                Django
   config/               réglages, URL, extension OpenAPI du jeton mobile, fabriques de test
-  accounts/             utilisateur (e-mail), profil étudiant, /api/me, /api/options
+  accounts/             utilisateur (e-mail), profil étudiant, /api/me, /api/options,
+                        permissions par profil (permissions.py)
   catalogue/            prestataires, plats, allergènes, goûts
   ordering/             points de collecte, menus de la semaine, commandes, notes, signalements,
                         règles de commande (services.py), back-office Wagtail (wagtail_hooks.py),
                         commande seed_demo
   reco/                 moteur de recommandation
-  cms/                  pages éditoriales Wagtail et /api/pages
+  cms/                  pages éditoriales Wagtail et /api/pages, habillage du back-office
+                        (couleurs, logo, lien « Retour au site »)
   schema.yml            schéma OpenAPI (source des types du front)
 frontend/               React + Vite
   src/api/              client typé, comptes (allauth), requêtes TanStack Query
   src/components/       interface (cabas, étiquette de plat, carte, formulaire de profil...)
-  src/pages/            accueil, connexion, ma semaine, commandes, profil, prestataire, pages
+  src/pages/            accueil, connexion, ma semaine, commandes, profil, traiteur,
+                        administration, pages
   capacitor.config.ts   appli mobile
 docker-compose.yml      PostgreSQL de développement
 ci/github-actions.yml   intégration continue (à copier dans .github/workflows/)
@@ -253,9 +292,10 @@ studeat/                ancien projet de recommandation (StudEat), conservé pou
 
 ## Hors V1, prochaines étapes
 
-- Paiement par carte avec Stripe (Checkout + webhook qui passe la commande en « payée »).
+- Vrai paiement par carte avec Stripe (Checkout + webhook). Aujourd'hui le paiement est simulé.
 - E-mails : confirmation d'adresse, rappel avant la date limite, commande prête.
-- Créneaux de retrait par étudiant et deuxième remise dans la semaine (conservation 3 jours).
+- Connexion unique vers le back-office depuis l'appli mobile (elle s'authentifie par jeton, sans
+  cookie : aujourd'hui la connexion unique ne concerne que le web).
 - Plusieurs prestataires la même semaine (un par zone).
 - Déploiement prévu en septembre : front sur S3 + CloudFront, Django sur ECS Fargate, RDS PostgreSQL
   (plan B : Vercel + Render).

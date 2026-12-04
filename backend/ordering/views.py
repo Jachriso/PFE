@@ -10,24 +10,45 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import get_profile
+from accounts.permissions import IsCabasAdmin, IsProvider, IsProviderOrAdmin, IsStudent
 from reco.engine import recommend, suggest_basket
 
 from .models import CollectionPoint, DeliveryMode, Order, OrderLine, Rating, WeeklyMenu
 from .serializers import (
+    AdminSummarySerializer,
     IssueSerializer,
+    LineStatusSerializer,
+    MarkReadySerializer,
     OrderSerializer,
     OrderWriteSerializer,
     ProductionSerializer,
     ProviderMenuSerializer,
     RatingSerializer,
+    ScheduleSerializer,
     WeekSerializer,
 )
-from .services import cancel_order, distribution_csv, place_order, production_csv, production_summary
+from .services import (
+    admin_summary,
+    cancel_order,
+    checkout,
+    close_due_menus,
+    distribution_csv,
+    mark_ready,
+    month_spent,
+    monthly_budget,
+    pickup_schedule,
+    production_csv,
+    production_summary,
+    set_line_status,
+)
+
+# Ordering is for students only: a caterer or an administrator gets a 403 on these views.
+STUDENT_ONLY = [IsAuthenticated, IsStudent]
 
 
 def orders_queryset():
@@ -39,10 +60,15 @@ def orders_queryset():
 class WeekView(APIView):
     """The menu of the week, ranked for the connected student, with a suggested basket."""
 
+    permission_classes = STUDENT_ONLY
+
     @extend_schema(responses=WeekSerializer, summary="Menu de la semaine recommandé")
     def get(self, request):
+        close_due_menus()
         profile = get_profile(request.user)
         menu = WeeklyMenu.current()
+        # Budget of the month in which the dishes of this menu are picked up.
+        month = (menu.delivery_date if menu else timezone.localdate()).replace(day=1)
         data = {
             "menu": menu,
             "items": [],
@@ -53,6 +79,9 @@ class WeekView(APIView):
                 "dishes_per_week": profile.dishes_per_week,
                 "meals_per_week": profile.meals_per_week,
                 "budget_per_meal": profile.budget_per_meal,
+                "monthly_budget": monthly_budget(),
+                "month_spent": month_spent(request.user, month),
+                "month": month,
             },
             "profile_completed": profile.onboarding_completed,
         }
@@ -73,19 +102,31 @@ class WeekView(APIView):
 
 
 class OrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
-    """Orders of the connected student. POST creates the order of the week or replaces it."""
+    """Orders of the connected student. POST places the order of the week and pays it (demo)."""
 
     serializer_class = OrderSerializer
+    permission_classes = STUDENT_ONLY
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):  # schema generation, no user
             return Order.objects.none()
         return orders_queryset().filter(student=self.request.user)
 
+    def list(self, request, *args, **kwargs):
+        close_due_menus()  # so that the tracking shows "confirmed" or "cancelled" right after the deadline
+        return super().list(request, *args, **kwargs)
+
     @extend_schema(
         request=OrderWriteSerializer,
         responses={200: OrderSerializer, 201: OrderSerializer},
-        summary="Passer ou modifier la commande de la semaine",
+        summary="Commander et payer (paiement de démonstration)",
+        description=(
+            "Enregistre la commande de la semaine et la marque « payée » : c'est un paiement de démonstration, "
+            "aucune somme n'est débitée et aucun service de paiement n'est appelé. Le formulaire carte de l'appli "
+            "est contrôlé dans le navigateur : n'envoyez jamais de numéro de carte à cette route, elle l'ignore. "
+            "La réponse contient le code de retrait. Une commande payée ne se modifie pas : annulez-la "
+            "(elle est remboursée) puis passez-en une autre, avant la date limite."
+        ),
     )
     def create(self, request):
         payload = OrderWriteSerializer(data=request.data)
@@ -96,7 +137,7 @@ class OrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.Ge
         if data.get("collection_point_id"):
             point = CollectionPoint.objects.filter(pk=data["collection_point_id"]).first()
         try:
-            order, created = place_order(
+            order, created = checkout(
                 student=request.user,
                 menu=menu,
                 lines=data["lines"],
@@ -113,7 +154,9 @@ class OrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.Ge
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
 
-    @extend_schema(request=None, responses=OrderSerializer, summary="Annuler la commande")
+    @extend_schema(
+        request=None, responses=OrderSerializer, summary="Annuler la commande (remboursée si elle était payée)"
+    )
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         order = cancel_order(self.get_object())
@@ -133,6 +176,7 @@ class RatingViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     """Ratings of the connected student (one per dish, the last one counts)."""
 
     serializer_class = RatingSerializer
+    permission_classes = STUDENT_ONLY
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -144,12 +188,18 @@ class RatingViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         serializer = RatingSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         dish = serializer.validated_data["dish"]
-        received = OrderLine.objects.filter(
-            dish=dish,
-            order__student=request.user,
-            order__status=Order.Status.CONFIRMED,
-            order__menu__delivery_date__lte=timezone.localdate(),
-        ).exists()
+        # Received = handed over by the caterer, or the pickup day chosen for this dish has come.
+        today = timezone.localdate()
+        received = (
+            OrderLine.objects.filter(dish=dish, order__student=request.user, order__status=Order.Status.CONFIRMED)
+            .filter(
+                Q(picked_up_at__isnull=False)
+                | Q(slot=1, order__menu__delivery_date__lte=today)
+                | Q(slot=2, order__menu__second_delivery_date__lte=today)
+                | Q(slot=3, order__menu__third_delivery_date__lte=today)
+            )
+            .exists()
+        )
         if not received:
             raise ValidationError("Vous pourrez noter ce plat après l'avoir reçu.")
         rating, created = Rating.objects.update_or_create(
@@ -168,12 +218,10 @@ class RatingViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 # --- Provider space ------------------------------------------------------------------------------
 
 
-class IsProviderOrAdmin(BasePermission):
-    message = "Réservé aux prestataires et à l'équipe Cabas."
-
-    def has_permission(self, request, view):
-        user = request.user
-        return bool(user and user.is_authenticated and (user.is_cabas_admin or user.providers.exists()))
+# Reading the grouped orders: the caterer of the menu, and the team. Marking dishes ready or
+# handed over: the caterer only (see PROVIDER_ONLY below).
+PROVIDER_OR_TEAM = [IsAuthenticated, IsProviderOrAdmin]
+PROVIDER_ONLY = [IsAuthenticated, IsProvider]
 
 
 def provider_menus(user):
@@ -188,10 +236,11 @@ def provider_menus(user):
 
 
 class ProviderMenuListView(APIView):
-    permission_classes = [IsProviderOrAdmin]
+    permission_classes = PROVIDER_OR_TEAM
 
     @extend_schema(responses=ProviderMenuSerializer(many=True), summary="Menus du prestataire")
     def get(self, request):
+        close_due_menus()
         menus = provider_menus(request.user)
         for menu in menus:
             menu.dishes_total = menu.dishes_total or 0
@@ -199,7 +248,7 @@ class ProviderMenuListView(APIView):
 
 
 class ProviderProductionView(APIView):
-    permission_classes = [IsProviderOrAdmin]
+    permission_classes = PROVIDER_OR_TEAM
 
     @extend_schema(responses=ProductionSerializer, summary="Commande groupée d'une semaine")
     def get(self, request, pk):
@@ -207,8 +256,71 @@ class ProviderProductionView(APIView):
         return Response(ProductionSerializer(production_summary(menu)).data)
 
 
+def schedule_response(menu):
+    return Response(ScheduleSerializer(pickup_schedule(menu)).data)
+
+
+class ProviderScheduleView(APIView):
+    """Orders received for a menu: dishes to prepare per pickup day and per point relais."""
+
+    permission_classes = PROVIDER_OR_TEAM
+
+    @extend_schema(responses=ScheduleSerializer, summary="Plats à préparer par jour de retrait et par point relais")
+    def get(self, request, pk):
+        return schedule_response(get_object_or_404(provider_menus(request.user), pk=pk))
+
+
+class ProviderMarkReadyView(APIView):
+    """The caterer finished a dish for a pickup day: all its orders become "ready"."""
+
+    permission_classes = PROVIDER_ONLY
+
+    @extend_schema(
+        request=MarkReadySerializer, responses=ScheduleSerializer, summary="Marquer un plat « prêt » pour un jour de retrait"
+    )
+    def post(self, request, pk):
+        menu = get_object_or_404(provider_menus(request.user), pk=pk)  # 404 for the menu of another caterer
+        payload = MarkReadySerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+        mark_ready(menu, dish_id=data["dish_id"], slot=data["slot"], collection_point_id=data.get("collection_point_id"))
+        return schedule_response(menu)
+
+
+class ProviderLineStatusView(APIView):
+    """The caterer moves one dish of one order: ready, then handed over (or back, after a wrong click)."""
+
+    permission_classes = PROVIDER_ONLY
+
+    @extend_schema(
+        request=LineStatusSerializer, responses=ScheduleSerializer, summary="Marquer le plat d'une commande « prêt » ou « remis »"
+    )
+    def post(self, request, pk):
+        line = get_object_or_404(
+            OrderLine.objects.select_related("order__menu").filter(
+                order__status=Order.Status.CONFIRMED, order__menu__provider__members=request.user
+            ),
+            pk=pk,
+        )
+        payload = LineStatusSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        set_line_status(line, payload.validated_data["status"])
+        return schedule_response(line.order.menu)
+
+
+class AdminSummaryView(APIView):
+    """Key figures of the week for the team (the administrator does not order)."""
+
+    permission_classes = [IsAuthenticated, IsCabasAdmin]
+
+    @extend_schema(responses=AdminSummarySerializer, summary="Chiffres clés de la semaine (équipe)")
+    def get(self, request):
+        close_due_menus()
+        return Response(AdminSummarySerializer(admin_summary()).data)
+
+
 class ProviderExportView(APIView):
-    permission_classes = [IsProviderOrAdmin]
+    permission_classes = PROVIDER_OR_TEAM
 
     @extend_schema(
         parameters=[

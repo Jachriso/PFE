@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/admin/summary/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chiffres clés de la semaine (équipe)
+         * @description Key figures of the week for the team (the administrator does not order).
+         */
+        get: operations["admin_summary_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/csrf/": {
         parameters: {
             query?: never;
@@ -31,14 +51,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Compte connecté */
+        /**
+         * Compte connecté
+         * @description The connected account, whatever its role. The app reads `role` to choose what to show.
+         */
         get: operations["me_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Modifier nom et prénom */
+        /**
+         * Modifier nom et prénom
+         * @description The connected account, whatever its role. The app reads `role` to choose what to show.
+         */
         patch: operations["me_partial_update"];
         trace?: never;
     };
@@ -51,12 +77,14 @@ export interface paths {
         };
         /**
          * Profil et préférences
-         * @description Preferences of the student, reused every week.
+         * @description Preferences of the student, reused every week. Students only: a caterer or an
+         *     administrator does not order, so they have no student profile (403).
          */
         get: operations["me_profile_retrieve"];
         /**
          * Enregistrer le profil
-         * @description Preferences of the student, reused every week.
+         * @description Preferences of the student, reused every week. Students only: a caterer or an
+         *     administrator does not order, so they have no student profile (403).
          */
         put: operations["me_profile_update"];
         post?: never;
@@ -65,7 +93,8 @@ export interface paths {
         head?: never;
         /**
          * Modifier le profil
-         * @description Preferences of the student, reused every week.
+         * @description Preferences of the student, reused every week. Students only: a caterer or an
+         *     administrator does not order, so they have no student profile (403).
          */
         patch: operations["me_profile_partial_update"];
         trace?: never;
@@ -97,12 +126,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Orders of the connected student. POST creates the order of the week or replaces it. */
+        /** @description Orders of the connected student. POST places the order of the week and pays it (demo). */
         get: operations["orders_list"];
         put?: never;
         /**
-         * Passer ou modifier la commande de la semaine
-         * @description Orders of the connected student. POST creates the order of the week or replaces it.
+         * Commander et payer (paiement de démonstration)
+         * @description Enregistre la commande de la semaine et la marque « payée » : c'est un paiement de démonstration, aucune somme n'est débitée et aucun service de paiement n'est appelé. Le formulaire carte de l'appli est contrôlé dans le navigateur : n'envoyez jamais de numéro de carte à cette route, elle l'ignore. La réponse contient le code de retrait. Une commande payée ne se modifie pas : annulez-la (elle est remboursée) puis passez-en une autre, avant la date limite.
          */
         post: operations["orders_create"];
         delete?: never;
@@ -118,7 +147,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Orders of the connected student. POST creates the order of the week or replaces it. */
+        /** @description Orders of the connected student. POST places the order of the week and pays it (demo). */
         get: operations["orders_retrieve"];
         put?: never;
         post?: never;
@@ -138,8 +167,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Annuler la commande
-         * @description Orders of the connected student. POST creates the order of the week or replaces it.
+         * Annuler la commande (remboursée si elle était payée)
+         * @description Orders of the connected student. POST places the order of the week and pays it (demo).
          */
         post: operations["orders_cancel_create"];
         delete?: never;
@@ -159,7 +188,7 @@ export interface paths {
         put?: never;
         /**
          * Signaler un problème
-         * @description Orders of the connected student. POST creates the order of the week or replaces it.
+         * @description Orders of the connected student. POST places the order of the week and pays it (demo).
          */
         post: operations["orders_issues_create"];
         delete?: never;
@@ -202,6 +231,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/provider/lines/{id}/status/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Marquer le plat d'une commande « prêt » ou « remis »
+         * @description The caterer moves one dish of one order: ready, then handed over (or back, after a wrong click).
+         */
+        post: operations["provider_lines_status_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/provider/menus/": {
         parameters: {
             query?: never;
@@ -236,6 +285,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/provider/menus/{id}/mark-ready/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Marquer un plat « prêt » pour un jour de retrait
+         * @description The caterer finished a dish for a pickup day: all its orders become "ready".
+         */
+        post: operations["provider_menus_mark_ready_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/provider/menus/{id}/production/": {
         parameters: {
             query?: never;
@@ -245,6 +314,26 @@ export interface paths {
         };
         /** Commande groupée d'une semaine */
         get: operations["provider_menus_production_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/provider/menus/{id}/schedule/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plats à préparer par jour de retrait et par point relais
+         * @description Orders received for a menu: dishes to prepare per pickup day and per point relais.
+         */
+        get: operations["provider_menus_schedule_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -298,6 +387,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Key figures of the week for the administrator's home page in the app. */
+        AdminSummary: {
+            menu: components["schemas"]["Menu"] | null;
+            orders_count: number;
+            dishes_ordered: number;
+            min_dishes: number;
+            /** Format: decimal */
+            revenue_total: string;
+            students_count: number;
+            open_issues_count: number;
+            /** @description Menus encore en brouillon. */
+            menus_to_publish: number;
+        };
         Allergen: {
             readonly id: number;
             code: string;
@@ -309,7 +411,7 @@ export interface components {
             /** @description Plats de 5 portions. */
             quantity: number;
             /**
-             * @description Créneau de retrait (1 ou 2).
+             * @description Jour de retrait du plat (1, 2 ou 3, voir menu.slots).
              * @default 1
              */
             slot: number;
@@ -319,7 +421,7 @@ export interface components {
             /** @description Plats de 5 portions. */
             quantity: number;
             /**
-             * @description Créneau de retrait (1 ou 2).
+             * @description Jour de retrait du plat (1, 2 ou 3, voir menu.slots).
              * @default 1
              */
             slot: number;
@@ -331,20 +433,35 @@ export interface components {
             meals_per_week: number;
             /** Format: decimal */
             budget_per_meal: string;
+            /**
+             * Format: decimal
+             * @description Plafond du mois pour l'étudiant (200 €).
+             */
+            monthly_budget: string;
+            /**
+             * Format: decimal
+             * @description Déjà payé pour les plats retirés ce mois-là (commandes annulées exclues).
+             */
+            month_spent: string;
+            /**
+             * Format: date
+             * @description Premier jour du mois concerné : celui du premier retrait du menu affiché.
+             */
+            month: string;
         };
         Choice: {
             value: string;
             label: string;
         };
         /**
-         * @description * `editable` - editable
-         *     * `preparing` - preparing
-         *     * `today` - today
-         *     * `delivered` - delivered
+         * @description * `ordered` - ordered
+         *     * `confirmed` - confirmed
+         *     * `ready` - ready
+         *     * `picked_up` - picked_up
          *     * `cancelled` - cancelled
          * @enum {string}
          */
-        CodeEnum: "editable" | "preparing" | "today" | "delivered" | "cancelled";
+        CodeEnum: "ordered" | "confirmed" | "ready" | "picked_up" | "cancelled";
         CollectionPoint: {
             readonly id: number;
             /** Nom */
@@ -463,6 +580,7 @@ export interface components {
             content: string;
             dishes: number;
             portions: number;
+            pickup_code: string;
         };
         Issue: {
             readonly id: number;
@@ -501,6 +619,23 @@ export interface components {
          * @enum {string}
          */
         IssueStatusEnum: "open" | "resolved";
+        /**
+         * @description * `confirmed` - Confirmé (à préparer)
+         *     * `ready` - Prêt
+         *     * `picked_up` - Remis à l'étudiant
+         * @enum {string}
+         */
+        LineStatusEnum: "confirmed" | "ready" | "picked_up";
+        LineStatusRequest: {
+            status: components["schemas"]["LineStatusEnum"];
+        };
+        MarkReadyRequest: {
+            dish_id: number;
+            /** @description Jour de retrait. */
+            slot: number;
+            /** @description Un seul point relais. Absent = tous les points de ce jour. */
+            collection_point_id?: number | null;
+        };
         Me: {
             readonly id: number;
             /**
@@ -515,6 +650,7 @@ export interface components {
             readonly role: components["schemas"]["RoleEnum"];
             readonly profile_completed: boolean;
             readonly providers: components["schemas"]["ProviderBrief"][];
+            /** @description Path of the back-office for the team ("/cms/"), null for the other roles. */
             readonly admin_url: string | null;
         };
         Menu: {
@@ -534,24 +670,33 @@ export interface components {
             /**
              * Date limite de commande
              * Format: date-time
+             * @description 7 jours avant le premier jour de retrait (ex. retrait le 14 → limite le 7).
              */
             order_deadline: string;
             /**
-             * Créneau 1 : date de retrait
+             * Jour de retrait 1 : date
              * Format: date
-             * @description Un plat se garde 3 jours : premier retrait en début de semaine.
+             * @description Premier jour de retrait proposé par le traiteur.
              */
             delivery_date: string;
-            /** Créneau 1 : horaires */
+            /** Jour de retrait 1 : horaires */
             delivery_window?: string;
             /**
-             * Créneau 2 : date de retrait
+             * Jour de retrait 2 : date
              * Format: date
-             * @description Deuxième retrait 3 jours plus tard, pour le 2ᵉ plat. Vide = un seul créneau.
+             * @description Obligatoire pour publier : le traiteur propose 2 ou 3 jours (un plat se garde 3 jours).
              */
             second_delivery_date?: string | null;
-            /** Créneau 2 : horaires */
+            /** Jour de retrait 2 : horaires */
             second_delivery_window?: string;
+            /**
+             * Jour de retrait 3 : date
+             * Format: date
+             * @description Facultatif. Vide = 2 jours de retrait.
+             */
+            third_delivery_date?: string | null;
+            /** Jour de retrait 3 : horaires */
+            third_delivery_window?: string;
             readonly slots: components["schemas"]["Slot"][];
             /** @description Points relais livrés cette semaine. */
             readonly collection_point_ids: number[];
@@ -582,7 +727,7 @@ export interface components {
         /**
          * @description * `draft` - Brouillon
          *     * `published` - Publié (commandes ouvertes)
-         *     * `sent` - Envoyé au prestataire
+         *     * `sent` - Confirmé (envoyé au traiteur)
          *     * `cancelled` - Annulé (seuil non atteint)
          *     * `archived` - Archivé
          * @enum {string}
@@ -622,11 +767,21 @@ export interface components {
             /** Paiement */
             payment_status?: components["schemas"]["PaymentStatusEnum"];
             readonly payment_status_label: string;
+            /**
+             * Payée le
+             * Format: date-time
+             */
+            paid_at?: string | null;
+            /** @description Code à présenter au point relais. Vide tant que la commande n'est pas payée, ou si elle est annulée. */
+            readonly pickup_code: string;
             /** Remarque de l'étudiant */
             student_note?: string;
             readonly lines: components["schemas"]["OrderLine"][];
             readonly issues: components["schemas"]["Issue"][];
+            /** @description Vrai tant que la commande n'est pas payée et que le menu est ouvert. */
             readonly can_edit: boolean;
+            /** @description Vrai jusqu'à la date limite : une commande payée est alors remboursée. */
+            readonly can_cancel: boolean;
             readonly can_rate: boolean;
             /**
              * Créée le
@@ -639,6 +794,11 @@ export interface components {
              */
             readonly updated_at: string;
         };
+        /**
+         * @description One dish of an order (or 2 if the same recipe is taken twice for the same day).
+         *
+         *     Needs context["menu"] (the menu of the order) and context["cancelled"] (order cancelled).
+         */
         OrderLine: {
             readonly id: number;
             readonly menu_item_id: number;
@@ -648,14 +808,32 @@ export interface components {
             readonly unit_price: string;
             /** Plats (de 5 portions) */
             quantity: number;
-            /** Créneau de retrait */
+            /** Jour de retrait */
             slot?: components["schemas"]["SlotEnum"];
             readonly portions: number;
             /** Format: decimal */
             readonly line_total: string;
+            /**
+             * Format: date
+             * @description Jour de retrait choisi pour ce plat.
+             */
+            readonly pickup_date: string;
+            readonly pickup_window: string;
+            /**
+             * Prêt le
+             * Format: date-time
+             */
+            ready_at?: string | null;
+            /**
+             * Remis le
+             * Format: date-time
+             */
+            picked_up_at?: string | null;
+            readonly tracking: components["schemas"]["Tracking"];
+            readonly can_rate: boolean;
         };
         /**
-         * @description * `confirmed` - Confirmée
+         * @description * `confirmed` - En cours
          *     * `cancelled` - Annulée
          * @enum {string}
          */
@@ -766,6 +944,8 @@ export interface components {
             slot_1: number;
             /** @description Plats à livrer au créneau 2. */
             slot_2: number;
+            /** @description Plats à livrer au créneau 3 (0 si le menu n'a que 2 jours). */
+            slot_3: number;
             by_point_list: number[];
             home: number;
         };
@@ -777,9 +957,17 @@ export interface components {
             dishes: number;
             portions: number;
         };
+        /**
+         * @description The caterer a user works for, with the contact details shown on their profile page
+         *     (read-only: the team edits them in the back-office). Internal notes are not exposed.
+         */
         ProviderBrief: {
             id: number;
             name: string;
+            contact_name: string;
+            email: string;
+            phone: string;
+            address: string;
         };
         ProviderMenu: {
             readonly id: number;
@@ -798,24 +986,33 @@ export interface components {
             /**
              * Date limite de commande
              * Format: date-time
+             * @description 7 jours avant le premier jour de retrait (ex. retrait le 14 → limite le 7).
              */
             order_deadline: string;
             /**
-             * Créneau 1 : date de retrait
+             * Jour de retrait 1 : date
              * Format: date
-             * @description Un plat se garde 3 jours : premier retrait en début de semaine.
+             * @description Premier jour de retrait proposé par le traiteur.
              */
             delivery_date: string;
-            /** Créneau 1 : horaires */
+            /** Jour de retrait 1 : horaires */
             delivery_window?: string;
             /**
-             * Créneau 2 : date de retrait
+             * Jour de retrait 2 : date
              * Format: date
-             * @description Deuxième retrait 3 jours plus tard, pour le 2ᵉ plat. Vide = un seul créneau.
+             * @description Obligatoire pour publier : le traiteur propose 2 ou 3 jours (un plat se garde 3 jours).
              */
             second_delivery_date?: string | null;
-            /** Créneau 2 : horaires */
+            /** Jour de retrait 2 : horaires */
             second_delivery_window?: string;
+            /**
+             * Jour de retrait 3 : date
+             * Format: date
+             * @description Facultatif. Vide = 2 jours de retrait.
+             */
+            third_delivery_date?: string | null;
+            /** Jour de retrait 3 : horaires */
+            third_delivery_window?: string;
             readonly slots: components["schemas"]["Slot"][];
             /** @description Points relais livrés cette semaine. */
             readonly collection_point_ids: number[];
@@ -874,6 +1071,63 @@ export interface components {
          * @enum {string}
          */
         RoleEnum: "student" | "provider" | "admin";
+        Schedule: {
+            menu: components["schemas"]["Menu"];
+            /** @description Vrai quand le menu est confirmé : le traiteur peut marquer prêt / remis. */
+            can_update: boolean;
+            orders_count: number;
+            dishes_total: number;
+            days: components["schemas"]["ScheduleDay"][];
+        };
+        ScheduleDay: {
+            slot: number;
+            /** Format: date */
+            date: string;
+            window: string;
+            dishes_total: number;
+            ready_total: number;
+            picked_up_total: number;
+            points: components["schemas"]["SchedulePoint"][];
+        };
+        ScheduleDish: {
+            dish_id: number;
+            dish_name: string;
+            /** @description Plats à préparer pour ce jour et ce point relais. */
+            quantity: number;
+            ready: number;
+            picked_up: number;
+        };
+        ScheduleLine: {
+            line_id: number;
+            dish_id: number;
+            dish_name: string;
+            /** @description Plats de 5 portions. */
+            quantity: number;
+            /** @description 1 commandé, 2 confirmé (à préparer), 3 prêt, 4 remis. */
+            step: number;
+            /** Format: date-time */
+            ready_at: string | null;
+            /** Format: date-time */
+            picked_up_at: string | null;
+        };
+        ScheduleOrder: {
+            order_id: number;
+            student: string;
+            phone: string;
+            address: string;
+            /** @description Code présenté par l'étudiant au retrait. */
+            pickup_code: string;
+            payment_status: string;
+            lines: components["schemas"]["ScheduleLine"][];
+        };
+        SchedulePoint: {
+            /** @description null = livraison à domicile. */
+            point_id: number | null;
+            name: string;
+            address: string;
+            dishes: components["schemas"]["ScheduleDish"][];
+            orders: components["schemas"]["ScheduleOrder"][];
+        };
         Slot: {
             number: number;
             /** Format: date */
@@ -881,11 +1135,12 @@ export interface components {
             window: string;
         };
         /**
-         * @description * `1` - Créneau 1
-         *     * `2` - Créneau 2
+         * @description * `1` - Jour 1
+         *     * `2` - Jour 2
+         *     * `3` - Jour 3
          * @enum {integer}
          */
-        SlotEnum: 1 | 2;
+        SlotEnum: 1 | 2 | 3;
         StudentProfile: {
             first_name?: string;
             last_name?: string;
@@ -975,9 +1230,12 @@ export interface components {
          * @enum {string}
          */
         TagKindEnum: "base" | "protein" | "cuisine" | "style";
+        /** @description The 4 steps followed by the student: ordered, confirmed (threshold reached), ready, picked up. */
         Tracking: {
             code: components["schemas"]["CodeEnum"];
             label: string;
+            /** @description De 1 (commandé) à 4 (retiré), 0 si la commande est annulée. */
+            step: number;
         };
         Week: {
             menu: components["schemas"]["Menu"] | null;
@@ -1030,6 +1288,25 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    admin_summary_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSummary"];
+                };
+            };
+        };
+    };
     csrf_retrieve: {
         parameters: {
             query?: never;
@@ -1345,6 +1622,33 @@ export interface operations {
             };
         };
     };
+    provider_lines_status_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LineStatusRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["LineStatusRequest"];
+                "multipart/form-data": components["schemas"]["LineStatusRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
+                };
+            };
+        };
+    };
     provider_menus_list: {
         parameters: {
             query?: never;
@@ -1388,6 +1692,33 @@ export interface operations {
             };
         };
     };
+    provider_menus_mark_ready_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkReadyRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["MarkReadyRequest"];
+                "multipart/form-data": components["schemas"]["MarkReadyRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
+                };
+            };
+        };
+    };
     provider_menus_production_retrieve: {
         parameters: {
             query?: never;
@@ -1405,6 +1736,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Production"];
+                };
+            };
+        };
+    };
+    provider_menus_schedule_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
                 };
             };
         };

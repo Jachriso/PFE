@@ -13,8 +13,13 @@ export type Order = Schemas["Order"];
 export type OrderInput = Schemas["OrderWriteRequest"];
 export type Rating = Schemas["Rating"];
 export type CollectionPoint = Schemas["CollectionPoint"];
-export type Production = Schemas["Production"];
+export type OrderLine = Schemas["OrderLine"];
+export type Menu = Schemas["Menu"];
 export type ProviderMenu = Schemas["ProviderMenu"];
+export type Schedule = Schemas["Schedule"];
+export type ScheduleDay = Schemas["ScheduleDay"];
+export type SchedulePoint = Schemas["SchedulePoint"];
+export type AdminSummary = Schemas["AdminSummary"];
 
 export const keys = {
   me: ["me"] as const,
@@ -22,11 +27,13 @@ export const keys = {
   profile: ["profile"] as const,
   week: ["week"] as const,
   orders: ["orders"] as const,
+  order: (id: number) => ["orders", id] as const,
   ratings: ["ratings"] as const,
   pages: ["pages"] as const,
   page: (slug: string) => ["pages", slug] as const,
   providerMenus: ["provider", "menus"] as const,
-  production: (id: number) => ["provider", "production", id] as const,
+  schedule: (id: number) => ["provider", "schedule", id] as const,
+  adminSummary: ["admin", "summary"] as const,
 };
 
 /** The connected account, or null when nobody is logged in. */
@@ -75,13 +82,19 @@ export function useWeek() {
   return useQuery({ queryKey: keys.week, queryFn: () => unwrap(api.GET("/api/week/")) });
 }
 
+/**
+ * Places the order of the week and pays it (demo payment: the server marks it "paid", no money
+ * is taken). The body only holds the dishes and the point relais: the card form is checked in
+ * the browser and is never sent.
+ */
 export function usePlaceOrder() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: OrderInput) => unwrap(api.POST("/api/orders/", { body })),
-    onSuccess: () => {
+    onSuccess: (order) => {
+      client.setQueryData(keys.order(order.id), order);
       client.invalidateQueries({ queryKey: keys.week });
-      client.invalidateQueries({ queryKey: keys.orders });
+      client.invalidateQueries({ queryKey: keys.orders, exact: true });
     },
   });
 }
@@ -90,13 +103,22 @@ export function useOrders() {
   return useQuery({ queryKey: keys.orders, queryFn: () => unwrap(api.GET("/api/orders/")) });
 }
 
+export function useOrder(id: number) {
+  return useQuery({
+    queryKey: keys.order(id),
+    queryFn: () => unwrap(api.GET("/api/orders/{id}/", { params: { path: { id } } })),
+    enabled: Number.isFinite(id),
+  });
+}
+
 export function useCancelOrder() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => unwrap(api.POST("/api/orders/{id}/cancel/", { params: { path: { id } } })),
-    onSuccess: () => {
+    onSuccess: (order) => {
+      client.setQueryData(keys.order(order.id), order);
       client.invalidateQueries({ queryKey: keys.week });
-      client.invalidateQueries({ queryKey: keys.orders });
+      client.invalidateQueries({ queryKey: keys.orders, exact: true });
     },
   });
 }
@@ -140,13 +162,38 @@ export function useProviderMenus() {
   return useQuery({ queryKey: keys.providerMenus, queryFn: () => unwrap(api.GET("/api/provider/menus/")) });
 }
 
-export function useProduction(menuId: number | undefined) {
+/** Orders received for a menu: dishes to prepare per pickup day and per point relais. */
+export function useSchedule(menuId: number | undefined) {
   return useQuery({
-    queryKey: keys.production(menuId ?? 0),
-    queryFn: () =>
-      unwrap(api.GET("/api/provider/menus/{id}/production/", { params: { path: { id: menuId! } } })),
+    queryKey: keys.schedule(menuId ?? 0),
+    queryFn: () => unwrap(api.GET("/api/provider/menus/{id}/schedule/", { params: { path: { id: menuId! } } })),
     enabled: menuId !== undefined,
   });
+}
+
+/** The caterer finished a dish for a pickup day (and a point relais): its orders become "ready". */
+export function useMarkReady(menuId: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas["MarkReadyRequest"]) =>
+      unwrap(api.POST("/api/provider/menus/{id}/mark-ready/", { params: { path: { id: menuId } }, body })),
+    onSuccess: (schedule) => client.setQueryData(keys.schedule(menuId), schedule),
+  });
+}
+
+/** The caterer moves one dish of one order: ready, handed over, or back after a wrong click. */
+export function useSetLineStatus(menuId: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ lineId, status }: { lineId: number; status: Schemas["LineStatusEnum"] }) =>
+      unwrap(api.POST("/api/provider/lines/{id}/status/", { params: { path: { id: lineId } }, body: { status } })),
+    onSuccess: (schedule) => client.setQueryData(keys.schedule(menuId), schedule),
+  });
+}
+
+/** Key figures of the week, for the administrator. */
+export function useAdminSummary() {
+  return useQuery({ queryKey: keys.adminSummary, queryFn: () => unwrap(api.GET("/api/admin/summary/")) });
 }
 
 /** Downloads the CSV export of a week (works with the cookie and with the mobile token). */

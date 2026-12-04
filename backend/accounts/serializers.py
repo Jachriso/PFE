@@ -44,8 +44,22 @@ class OptionsSerializer(serializers.Serializer):
 
 
 class ProviderBriefSerializer(serializers.Serializer):
+    """The caterer a user works for, with the contact details shown on their profile page
+    (read-only: the team edits them in the back-office). Internal notes are not exposed."""
+
     id = serializers.IntegerField()
     name = serializers.CharField()
+    contact_name = serializers.CharField(allow_blank=True)
+    email = serializers.CharField(allow_blank=True)
+    phone = serializers.CharField(allow_blank=True)
+    address = serializers.CharField(allow_blank=True)
+
+
+# Path of the back-office. Relative on purpose: the app and the back-office are served from the
+# same address (Vite proxy in development, one domain in production), so the session cookie of
+# the app also opens the back-office. An absolute URL built from the request pointed to another
+# host in development (127.0.0.1:8000 instead of localhost:5173) and asked to log in again.
+ADMIN_PATH = "/cms/"
 
 
 class MeSerializer(serializers.ModelSerializer):
@@ -65,12 +79,11 @@ class MeSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(ProviderBriefSerializer(many=True))
     def get_providers(self, user):
-        return [{"id": p.id, "name": p.name} for p in user.providers.all()]
+        return ProviderBriefSerializer(user.providers.all(), many=True).data
 
     def get_admin_url(self, user) -> str | None:
-        if not user.is_cabas_admin:
-            return None
-        return self.context["request"].build_absolute_uri("/cms/")
+        """Path of the back-office for the team ("/cms/"), null for the other roles."""
+        return ADMIN_PATH if user.is_cabas_admin else None
 
 
 class StudentProfileSerializer(serializers.ModelSerializer):

@@ -6,21 +6,23 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-[1.1em] [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-[1.1em] [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        primary: "bg-basilic text-white hover:bg-basilic-fonce",
-        secondary: "border border-ligne-forte bg-papier text-encre hover:border-basilic hover:bg-basilic-clair",
-        ghost: "text-encre hover:bg-basilic-clair",
-        danger: "border border-piment/40 bg-papier text-piment hover:bg-piment-clair",
-        link: "h-auto px-0 text-basilic underline underline-offset-4 hover:text-basilic-fonce",
+        // The red of Cabas with DARK text: white on #DA6167 is not readable enough (3.6:1), ink is (4.7:1).
+        primary: "bg-rouge text-encre hover:bg-rouge-doux",
+        secondary: "border border-ligne-forte bg-papier text-encre hover:bg-bleu-clair",
+        ghost: "text-encre hover:bg-bleu-clair",
+        danger: "border border-rouge-fonce/50 bg-papier text-rouge-fonce hover:bg-rouge-clair",
+        link: "h-auto! rounded-none px-0! text-rouge-fonce underline underline-offset-4 hover:text-encre",
       },
+      // 44 px high at least: comfortable under the thumb.
       size: {
-        sm: "h-9 px-3 text-sm",
-        md: "h-11 px-4 text-[0.9375rem]",
-        lg: "h-12 px-6 text-base",
-        icon: "size-10",
+        sm: "h-11 px-4 text-sm",
+        md: "h-12 px-5 text-[0.9375rem]",
+        lg: "h-14 px-7 text-base",
+        icon: "size-11",
       },
     },
     defaultVariants: { variant: "primary", size: "md" },

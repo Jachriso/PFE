@@ -1,47 +1,60 @@
 @import "tailwindcss";
 
 /*
-  Cabas design tokens. The palette is named after ingredients of the menu:
-  givre (the fridge), aubergine (the ink), basilic (actions), curcuma (what goes in
-  the cabas, prices), piment (allergens and errors).
-  One typeface, Archivo, used at two widths: condensed for the titles and dish names
-  (like the label of a meal box), normal for the text.
+  Cabas design tokens. Three colours and an ink:
+    rouge  #DA6167  the brand colour: buttons, large titles, accents
+    bleu   #A8BDEA  the second colour: backgrounds only (selected choice, information)
+    fond   #FFF9F4  the off-white background of every page
+    encre  #2A1A1E  the text
+
+  Contrast (WCAG AA asks 4.5:1 for text, 3:1 for large titles and for the edge of a field):
+    encre on fond 16:1 · encre on rouge 4.7:1 · encre on bleu 8.8:1 · encre-douce on fond 6.9:1
+    rouge-fonce on fond 5.6:1 · bleu-fonce on fond 7.6:1
+    white on rouge is only 3.6:1 and rouge on fond 3.4:1, so:
+      - a red button carries DARK text (text-encre), never white;
+      - red text is for large titles only; small red text uses rouge-fonce;
+      - bleu is never a text colour (1.8:1); small blue text uses bleu-fonce.
+  Red is also the colour of errors and allergens: they always come with an icon and a word,
+  never with the colour alone.
+
+  One typeface, Archivo. Rounded corners, a lot of space, one main action per screen.
 */
 @theme {
   --font-sans: "Archivo Variable", "Archivo", ui-sans-serif, system-ui, sans-serif;
 
-  --color-givre: #f2f5f3;
+  --color-fond: #fff9f4;
   --color-papier: #ffffff;
-  --color-encre: #33203a;
-  --color-encre-douce: #5e5064;
-  --color-ligne: #d5ddd8;
-  --color-ligne-forte: #b7c4bc;
-  --color-basilic: #1e6b47;
-  --color-basilic-fonce: #154e34;
-  --color-basilic-clair: #e3f0e8;
-  --color-curcuma: #f4b400;
-  --color-curcuma-clair: #fdf0c4;
-  --color-curcuma-fonce: #8a5f00;
-  --color-piment: #b8322a;
-  --color-piment-clair: #f9e3e0;
+  --color-encre: #2a1a1e;
+  --color-encre-douce: #62545a;
+  --color-ligne: #eadfd8;
+  --color-ligne-forte: #978680;
+  --color-rouge: #da6167;
+  --color-rouge-doux: #e6858a;
+  --color-rouge-fonce: #b23a41;
+  --color-rouge-clair: #fbe9ea;
+  --color-bleu: #a8bdea;
+  --color-bleu-clair: #e9eefa;
+  --color-bleu-fonce: #2f4e96;
 
-  --radius-label: 6px;
-  --radius-control: 10px;
-  --radius-panel: 16px;
+  --radius-label: 14px;
+  --radius-control: 14px;
+  --radius-panel: 24px;
 
   --text-display: 3rem;
-  --text-display--line-height: 0.95;
+  --text-display--line-height: 1;
 }
 
+/* Titles: heavy, tight, normal width. */
 @utility display {
-  font-stretch: 72%;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  line-height: 0.98;
+  font-weight: 780;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
 }
 
+/* Sub-titles and names of dishes. */
 @utility condensed {
-  font-stretch: 80%;
+  font-stretch: 94%;
+  letter-spacing: -0.015em;
 }
 
 @utility tabular {
@@ -53,16 +66,16 @@
     -webkit-text-size-adjust: 100%;
   }
   body {
-    @apply bg-givre font-sans text-encre antialiased;
+    @apply bg-fond font-sans text-encre antialiased;
     font-size: 1rem;
     line-height: 1.55;
   }
   :focus-visible {
-    outline: 3px solid var(--color-curcuma);
+    outline: 3px solid var(--color-bleu-fonce);
     outline-offset: 2px;
   }
   ::selection {
-    background: var(--color-curcuma-clair);
+    background: var(--color-bleu);
   }
 }
 
@@ -94,7 +107,7 @@
   margin-bottom: 0.5rem;
 }
 .prose-cabas a {
-  color: var(--color-basilic);
+  color: var(--color-rouge-fonce);
   text-decoration: underline;
   text-underline-offset: 3px;
 }

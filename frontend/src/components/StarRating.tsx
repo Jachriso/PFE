@@ -20,7 +20,7 @@ export function StarRating({
     <fieldset className="flex items-center gap-0.5" disabled={disabled}>
       <legend className="sr-only">{label}</legend>
       {[1, 2, 3, 4, 5].map((stars) => (
-        <label key={stars} className="cursor-pointer rounded-full p-0.5 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-curcuma/60">
+        <label key={stars} className="cursor-pointer rounded-full p-1 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-bleu-fonce">
           <input
             type="radio"
             className="sr-only"
@@ -31,8 +31,8 @@ export function StarRating({
           />
           <Star
             className={cn(
-              "size-6 transition-colors",
-              value !== null && stars <= value ? "fill-curcuma text-curcuma-fonce" : "text-ligne-forte",
+              "size-7 transition-colors",
+              value !== null && stars <= value ? "fill-rouge text-rouge-fonce" : "text-ligne-forte",
             )}
             aria-hidden
           />

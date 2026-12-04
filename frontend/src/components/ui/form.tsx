@@ -1,20 +1,31 @@
+import { AlertCircle } from "lucide-react";
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
 const control =
-  "w-full rounded-control border border-ligne-forte bg-papier px-3 text-encre placeholder:text-encre-douce/70 focus-visible:border-basilic focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-curcuma/60 disabled:opacity-60 aria-invalid:border-piment";
+  "w-full rounded-control border border-ligne-forte bg-papier px-4 text-encre placeholder:text-encre-douce/80 focus-visible:border-bleu-fonce focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-bleu disabled:opacity-60 aria-invalid:border-rouge-fonce";
 
 export function Input({ className, ...props }: React.ComponentProps<"input">) {
-  return <input className={cn(control, "h-11", className)} {...props} />;
+  return <input className={cn(control, "h-12", className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
-  return <textarea className={cn(control, "min-h-24 py-2.5", className)} {...props} />;
+  return <textarea className={cn(control, "min-h-24 py-3", className)} {...props} />;
 }
 
 export function Select({ className, ...props }: React.ComponentProps<"select">) {
-  return <select className={cn(control, "h-11 pr-8", className)} {...props} />;
+  return <select className={cn(control, "h-12 pr-8", className)} {...props} />;
+}
+
+/** An error is never told by the red alone: an icon and a sentence come with it. */
+function ErrorText({ id, children }: { id?: string; children: React.ReactNode }) {
+  return (
+    <p id={id} data-field-error className="flex items-start gap-1.5 text-sm font-medium text-rouge-fonce">
+      <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+      {children}
+    </p>
+  );
 }
 
 type FieldProps = {
@@ -40,14 +51,14 @@ export function Field({ label, htmlFor, hint, error, className, children }: Fiel
             "aria-describedby": error || hint ? describedBy : undefined,
           })
         : children}
-      {(error || hint) && (
-        <p
-          id={describedBy}
-          data-field-error={error ? true : undefined}
-          className={cn("text-sm", error ? "text-piment" : "text-encre-douce")}
-        >
-          {error || hint}
-        </p>
+      {error ? (
+        <ErrorText id={describedBy}>{error}</ErrorText>
+      ) : (
+        hint && (
+          <p id={describedBy} className="text-sm text-encre-douce">
+            {hint}
+          </p>
+        )
       )}
     </div>
   );
@@ -72,11 +83,7 @@ export function ChoiceGroup({
       <legend className="mb-2 text-sm font-semibold">{legend}</legend>
       {hint && <p className="-mt-1 mb-1 text-sm text-encre-douce">{hint}</p>}
       {children}
-      {error && (
-        <p data-field-error className="text-sm text-piment">
-          {error}
-        </p>
-      )}
+      {error && <ErrorText>{error}</ErrorText>}
     </fieldset>
   );
 }
@@ -88,6 +95,7 @@ export function Chip({
   onChange,
   name,
   value,
+  disabled,
   children,
 }: {
   type?: "checkbox" | "radio";
@@ -95,13 +103,16 @@ export function Chip({
   onChange: (checked: boolean) => void;
   name?: string;
   value?: string;
+  disabled?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <label
       className={cn(
-        "inline-flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-medium transition-colors has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-curcuma/60",
-        checked ? "border-basilic bg-basilic text-white" : "border-ligne-forte bg-papier hover:border-basilic",
+        "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-bleu-fonce",
+        // Selected: pastel blue background, dark text and a dark edge (not the colour alone).
+        checked ? "border-encre bg-bleu font-semibold text-encre" : "border-ligne-forte bg-papier hover:bg-bleu-clair",
+        disabled && "cursor-default opacity-60",
       )}
     >
       <input
@@ -110,6 +121,7 @@ export function Chip({
         checked={checked}
         name={name}
         value={value}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
       />
       {children}
@@ -120,7 +132,11 @@ export function Chip({
 export function FormError({ message }: { message?: string }) {
   if (!message) return null;
   return (
-    <p role="alert" className="rounded-control border border-piment/30 bg-piment-clair px-3 py-2 text-sm text-piment">
+    <p
+      role="alert"
+      className="flex items-start gap-2 rounded-control border border-rouge-fonce/40 bg-rouge-clair px-4 py-3 text-sm font-medium text-rouge-fonce"
+    >
+      <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
       {message}
     </p>
   );

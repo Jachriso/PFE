@@ -1,10 +1,17 @@
-<section class="w-mb-8" aria-labelledby="cabas-week-title" style="border:1px solid var(--w-color-border-furniture); border-radius:.5rem; padding:1.25rem 1.5rem;">
-  <h2 id="cabas-week-title" class="w-h3 w-mt-0">Cabas cette semaine</h2>
+<section class="w-mb-8 cabas-home" aria-labelledby="cabas-week-title">
+  <h2 id="cabas-week-title" class="w-h3 w-mt-0">{% if menu %}{{ menu }}{% else %}Cabas{% endif %}</h2>
   {% if menu %}
-    <p>{{ menu }} · {{ menu.provider }} · commandes jusqu'au {{ menu.order_deadline|date:"l j F à H\hi" }}</p>
-    <p><strong>{{ orders_count }}</strong> commande{{ orders_count|pluralize }} · <strong>{{ dishes_ordered }} / {{ menu.min_dishes }}</strong> plats (seuil) · <strong>{{ students_total }}</strong> étudiant{{ students_total|pluralize }} inscrit{{ students_total|pluralize }} · <strong>{{ open_issues_count }}</strong> signalement{{ open_issues_count|pluralize }} à traiter</p>
-  {% else %}
-    <p>Aucun menu publié pour l'instant. Créez-en un dans Commandes &gt; Menus de la semaine.</p>
+    <p class="cabas-home__meta">{{ menu.get_status_display }} · commandes jusqu'au {{ menu.order_deadline|date:"j F à H\hi" }}</p>
   {% endif %}
-  <a class="button button-small" href="{{ dashboard_url }}">Ouvrir le tableau de bord</a>
+  <div class="cabas-home__kpis">
+    <div class="cabas-home__kpi"><strong>{{ orders_count }}</strong><span>commande{{ orders_count|pluralize }}</span></div>
+    <div class="cabas-home__kpi"><strong>{{ dishes_ordered }} / {{ min_dishes }}</strong><span>plats · seuil</span></div>
+    <div class="cabas-home__kpi"><strong>{{ students_count }}</strong><span>étudiant{{ students_count|pluralize }}</span></div>
+    <div class="cabas-home__kpi"><strong>{{ open_issues_count }}</strong><span>signalement{{ open_issues_count|pluralize }}</span></div>
+  </div>
+  <div class="cabas-home__actions">
+    <a class="button" href="{{ dashboard_url }}">Tableau de bord</a>
+    <a class="button button-secondary" href="{{ menus_url }}">Menus</a>
+    <a class="button button-secondary" href="{{ issues_url }}">Signalements</a>
+  </div>
 </section>

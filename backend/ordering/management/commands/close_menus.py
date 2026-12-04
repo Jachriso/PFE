@@ -1,6 +1,8 @@
-"""Close the menus whose order deadline has passed: threshold reached -> sent, else cancelled.
+"""Close the menus whose order deadline has passed: threshold reached -> sent to the caterer,
+else cancelled with its orders (paid orders are marked refunded).
 
-To run once the deadline has passed, by hand or every hour (cron / Windows task scheduler):
+The app does the same by itself when a page is read (services.close_due_menus). This command
+is for a scheduled task (cron / Windows task scheduler), once the deadline has passed:
 
     python manage.py close_menus
 """
@@ -28,5 +30,5 @@ class Command(BaseCommand):
             else:
                 self.stdout.write(self.style.WARNING(
                     f"{menu} : {dishes} plats commandés, seuil de {menu.min_dishes} non atteint : "
-                    "menu et commandes annulés."
+                    "menu et commandes annulés, paiements remboursés."
                 ))

@@ -3,16 +3,22 @@
 1. The team publishes the menu of the week (WeeklyMenu + MenuItem): the dishes of the caterer's
    catalogue that students can choose this week (all of them by default, at least one vegetarian),
    delivered to the points relais of the menu.
-2. Students order before the deadline (Order + OrderLine), one order per student and per week,
-   which they can change or cancel until the deadline. They order whole dishes of 5 portions
-   (PORTIONS_PER_DISH), 2 at most (MAX_DISHES_PER_WEEK), and choose a pickup slot for each dish.
-3. After the deadline, `manage.py close_menus` checks the threshold (min_dishes, 4 by default):
-   reached, the orders go to the caterer (services.production_summary); not reached, the menu
-   and its orders are cancelled.
-4. Dishes are delivered to a point relais (Crous residence, maison étudiante, partner school),
-   twice a week because a dish keeps 3 days; students rate them (Rating) and can report a problem (Issue).
+2. Students order before the deadline (Order + OrderLine), one order per student and per week.
+   The deadline is 7 days before the first pickup day (ORDER_LEAD_DAYS). They order whole dishes
+   of 5 portions (PORTIONS_PER_DISH), 2 at most (MAX_DISHES_PER_WEEK), choose a pickup day for
+   each dish (2 or 3 days per menu) and pay when they order (demo payment, see
+   services.pay_order_demo). A paid order is not changed: it is cancelled (refunded) until the
+   deadline, then placed again.
+3. After the deadline, the threshold is checked (min_dishes, 4 by default; services.close_menu,
+   run by `manage.py close_menus` or services.close_due_menus): reached, the orders go to the
+   caterer; not reached, the menu and its orders are cancelled and the payments refunded.
+4. The caterer marks each dish "ready" then "handed over" (OrderLine.ready_at / picked_up_at):
+   the student follows 4 steps, ordered → confirmed (threshold reached) → ready → picked up.
+5. Dishes are picked up at a point relais (Crous residence, maison étudiante, partner school),
+   on several days because a dish keeps 3 days; students rate them (Rating) and can report a
+   problem (Issue).
 """
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django import forms
@@ -32,6 +38,26 @@ from catalogue.models import PORTIONS_PER_DISH, Dish, Provider
 
 MAX_DISHES_PER_WEEK = 2  # a student orders at most 2 dishes (10 portions) a week
 DEFAULT_MIN_DISHES = 4  # below 4 dishes ordered, cooking is not worth it for the caterer (Excel v5)
+ORDER_LEAD_DAYS = 7  # orders close 7 days before the first pickup day (time for the caterer to buy and cook)
+MAX_PICKUP_DAYS = 3  # a menu has 2 or 3 pickup days
+
+# The 4 steps the student follows, for each dish of an order.
+TRACKING_STEPS = ["ordered", "confirmed", "ready", "picked_up"]
+TRACKING_LABELS = {
+    "ordered": "Commandé",
+    "confirmed": "Confirmé",
+    "ready": "Prêt",
+    "picked_up": "Retiré",
+    "cancelled": "Annulé",
+}
+
+
+class LineStatus(models.TextChoices):
+    """What the caterer sets on a dish of an order, once the menu is confirmed."""
+
+    CONFIRMED = "confirmed", "Confirmé (à préparer)"
+    READY = "ready", "Prêt"
+    PICKED_UP = "picked_up", "Remis à l'étudiant"
 
 
 class DeliveryMode(models.TextChoices):
@@ -110,8 +136,11 @@ class WeeklyMenuForm(WagtailAdminModelForm):
                     dishes.append(data["dish"])
         if not dishes and cleaned.get("provider"):
             dishes = list(cleaned["provider"].dishes.filter(is_active=True))
+        # clean() runs before the instance is filled: give it the dates typed in the form.
+        self.instance.order_deadline = cleaned.get("order_deadline") or self.instance.order_deadline
         self.instance.delivery_date = cleaned.get("delivery_date") or self.instance.delivery_date
         self.instance.second_delivery_date = cleaned.get("second_delivery_date")
+        self.instance.third_delivery_date = cleaned.get("third_delivery_date")
         problems = self.instance.menu_problems(dishes=dishes, points_count=len(cleaned.get("collection_points") or []))
         if problems:
             raise ValidationError(problems)
@@ -122,7 +151,7 @@ class WeeklyMenu(ClusterableModel):
     class Status(models.TextChoices):
         DRAFT = "draft", "Brouillon"
         PUBLISHED = "published", "Publié (commandes ouvertes)"
-        SENT = "sent", "Envoyé au prestataire"
+        SENT = "sent", "Confirmé (envoyé au traiteur)"
         CANCELLED = "cancelled", "Annulé (seuil non atteint)"
         ARCHIVED = "archived", "Archivé"
 
@@ -133,17 +162,25 @@ class WeeklyMenu(ClusterableModel):
         "titre", max_length=120, blank=True, help_text="Facultatif, ex. « Menu d'hiver »."
     )
     week_start = models.DateField("semaine du (lundi)")
-    order_deadline = models.DateTimeField("date limite de commande")
-    delivery_date = models.DateField(
-        "créneau 1 : date de retrait", help_text="Un plat se garde 3 jours : premier retrait en début de semaine."
+    order_deadline = models.DateTimeField(
+        "date limite de commande", help_text="7 jours avant le premier jour de retrait (ex. retrait le 14 → limite le 7)."
     )
-    delivery_window = models.CharField("créneau 1 : horaires", max_length=60, default="18h – 20h", blank=True)
+    delivery_date = models.DateField(
+        "jour de retrait 1 : date", help_text="Premier jour de retrait proposé par le traiteur."
+    )
+    delivery_window = models.CharField("jour de retrait 1 : horaires", max_length=60, default="18h – 20h", blank=True)
     second_delivery_date = models.DateField(
-        "créneau 2 : date de retrait", null=True, blank=True,
-        help_text="Deuxième retrait 3 jours plus tard, pour le 2ᵉ plat. Vide = un seul créneau.",
+        "jour de retrait 2 : date", null=True, blank=True,
+        help_text="Obligatoire pour publier : le traiteur propose 2 ou 3 jours (un plat se garde 3 jours).",
     )
     second_delivery_window = models.CharField(
-        "créneau 2 : horaires", max_length=60, default="18h – 20h", blank=True
+        "jour de retrait 2 : horaires", max_length=60, default="18h – 20h", blank=True
+    )
+    third_delivery_date = models.DateField(
+        "jour de retrait 3 : date", null=True, blank=True, help_text="Facultatif. Vide = 2 jours de retrait."
+    )
+    third_delivery_window = models.CharField(
+        "jour de retrait 3 : horaires", max_length=60, default="18h – 20h", blank=True
     )
     collection_points = ParentalManyToManyField(
         CollectionPoint, blank=True, related_name="menus", verbose_name="points relais livrés",
@@ -172,6 +209,7 @@ class WeeklyMenu(ClusterableModel):
                 FieldRowPanel([FieldPanel("week_start"), FieldPanel("order_deadline")]),
                 FieldRowPanel([FieldPanel("delivery_date"), FieldPanel("delivery_window")]),
                 FieldRowPanel([FieldPanel("second_delivery_date"), FieldPanel("second_delivery_window")]),
+                FieldRowPanel([FieldPanel("third_delivery_date"), FieldPanel("third_delivery_window")]),
                 FieldPanel("collection_points", widget=forms.CheckboxSelectMultiple),
                 FieldRowPanel([FieldPanel("min_dishes"), FieldPanel("status")]),
                 FieldRowPanel([FieldPanel("home_delivery_enabled"), FieldPanel("home_delivery_fee")]),
@@ -212,9 +250,27 @@ class WeeklyMenu(ClusterableModel):
             problems.append("Proposez au moins un plat végétarien.")
         if points_count == 0:
             problems.append("Choisissez au moins un point relais livré.")
-        if self.second_delivery_date and self.second_delivery_date <= self.delivery_date:
-            problems.append("Le créneau 2 doit être après le créneau 1.")
+        # Pickup days: 2 or 3, in order. Every rule is skipped while a date is missing (the
+        # form already reports the empty required field).
+        if self.delivery_date and not self.second_delivery_date:
+            problems.append("Proposez 2 ou 3 jours de retrait : renseignez le jour de retrait 2.")
+        days = [d for d in (self.delivery_date, self.second_delivery_date, self.third_delivery_date) if d]
+        if any(later <= earlier for earlier, later in zip(days, days[1:])):
+            problems.append("Les jours de retrait doivent se suivre : jour 1, puis jour 2, puis jour 3.")
+        expected = self.expected_deadline_date
+        if expected and self.order_deadline and timezone.localdate(self.order_deadline) != expected:
+            problems.append(
+                f"La date limite de commande doit être {ORDER_LEAD_DAYS} jours avant le premier jour de retrait : "
+                f"le {expected:%d/%m/%Y}."
+            )
         return problems
+
+    @property
+    def expected_deadline_date(self) -> date | None:
+        """The day orders must close: ORDER_LEAD_DAYS before the first pickup day."""
+        if not self.delivery_date:
+            return None
+        return self.delivery_date - timedelta(days=ORDER_LEAD_DAYS)
 
     def fill_with_catalogue(self) -> int:
         """Put all the active dishes of the caterer on the menu, if it has none yet."""
@@ -227,15 +283,28 @@ class WeeklyMenu(ClusterableModel):
 
     @property
     def slots(self) -> list[dict]:
-        """Pickup slots of the week: 1, or 2 when a second date is set."""
+        """Pickup days of the menu (2 or 3 once published). The number is the one stored in
+        OrderLine.slot: it is the position of the field, never an index in this list."""
         slots = [{"number": 1, "date": self.delivery_date, "window": self.delivery_window}]
         if self.second_delivery_date:
             slots.append({"number": 2, "date": self.second_delivery_date, "window": self.second_delivery_window})
+        if self.third_delivery_date:
+            slots.append({"number": 3, "date": self.third_delivery_date, "window": self.third_delivery_window})
         return slots
+
+    def slot_date(self, number: int) -> date:
+        """Date of a pickup day. Falls back on the last day if the team removed that day
+        after orders were placed."""
+        dates = {1: self.delivery_date, 2: self.second_delivery_date, 3: self.third_delivery_date}
+        return dates.get(number) or self.last_delivery_date
+
+    def slot_window(self, number: int) -> str:
+        windows = {1: self.delivery_window, 2: self.second_delivery_window, 3: self.third_delivery_window}
+        return windows.get(number) or ""
 
     @property
     def last_delivery_date(self) -> date:
-        return self.second_delivery_date or self.delivery_date
+        return self.third_delivery_date or self.second_delivery_date or self.delivery_date
 
     def dishes_ordered(self) -> int:
         """Dishes (of 5 portions) ordered this week, all students together."""
@@ -309,13 +378,20 @@ class MenuItem(Orderable):
 
 class Order(ClusterableModel):
     class Status(models.TextChoices):
-        CONFIRMED = "confirmed", "Confirmée"
+        # "confirmed" = the order is placed and active. The step "confirmé" shown to the student
+        # (threshold reached) comes from the menu: WeeklyMenu.Status.SENT.
+        CONFIRMED = "confirmed", "En cours"
         CANCELLED = "cancelled", "Annulée"
 
     class PaymentStatus(models.TextChoices):
         PENDING = "pending", "À régler"
         PAID = "paid", "Payée"
         REFUNDED = "refunded", "Remboursée"
+
+    class CancelReason(models.TextChoices):
+        STUDENT = "student", "Annulée par l'étudiant"
+        THRESHOLD = "threshold", "Seuil de plats non atteint"
+        TEAM = "team", "Annulée par l'équipe"
 
     student = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="orders", verbose_name="étudiant"
@@ -342,7 +418,16 @@ class Order(ClusterableModel):
         "paiement", max_length=20, choices=PaymentStatus.choices, default=PaymentStatus.PENDING
     )
     payment_reference = models.CharField(
-        "référence de paiement", max_length=120, blank=True, help_text="Réservé au paiement en ligne (Stripe)."
+        "référence de paiement", max_length=120, blank=True,
+        help_text="Paiement de démonstration : DEMO-… (plus tard, la référence Stripe). Jamais de numéro de carte.",
+    )
+    paid_at = models.DateTimeField("payée le", null=True, blank=True)
+    pickup_code = models.CharField(
+        "code de retrait", max_length=8, blank=True,
+        help_text="Donné à l'étudiant après le paiement, demandé au point relais.",
+    )
+    cancel_reason = models.CharField(
+        "motif d'annulation", max_length=20, choices=CancelReason.choices, blank=True
     )
     student_note = models.CharField("remarque de l'étudiant", max_length=300, blank=True)
     created_at = models.DateTimeField("créée le", auto_now_add=True)
@@ -353,6 +438,7 @@ class Order(ClusterableModel):
             [
                 FieldRowPanel([FieldPanel("student"), FieldPanel("menu")]),
                 FieldRowPanel([FieldPanel("status"), FieldPanel("payment_status")]),
+                FieldRowPanel([FieldPanel("pickup_code", read_only=True), FieldPanel("payment_reference", read_only=True)]),
                 FieldRowPanel([FieldPanel("delivery_mode"), FieldPanel("collection_point")]),
                 FieldPanel("delivery_address"),
                 FieldPanel("delivery_fee"),
@@ -372,7 +458,13 @@ class Order(ClusterableModel):
                 fields=["student", "menu"],
                 condition=Q(status="confirmed"),
                 name="one_confirmed_order_per_student_and_week",
-            )
+            ),
+            # Orders created by hand in the back-office have no code: only real codes are unique.
+            models.UniqueConstraint(
+                fields=["menu", "pickup_code"],
+                condition=Q(pickup_code__gt=""),
+                name="unique_pickup_code_per_menu",
+            ),
         ]
 
     def __str__(self):
@@ -393,30 +485,52 @@ class Order(ClusterableModel):
             self.save(update_fields=["total", "updated_at"])
         return self.total
 
-    def tracking(self, today: date | None = None) -> tuple[str, str]:
-        """Status shown to the student, derived from the menu dates (code, label)."""
+    @property
+    def is_paid(self) -> bool:
+        return self.payment_status == self.PaymentStatus.PAID
+
+    @property
+    def cancelled_for_threshold(self) -> bool:
+        """Cancelled because the menu did not reach its threshold (and not by the student)."""
+        if self.status != self.Status.CANCELLED:
+            return False
+        if self.cancel_reason:
+            return self.cancel_reason == self.CancelReason.THRESHOLD
+        return self.menu.status == WeeklyMenu.Status.CANCELLED  # orders cancelled before the reason existed
+
+    @property
+    def step(self) -> int:
+        """Where the order stands, from 1 (ordered) to 4 (picked up): its least advanced dish.
+        0 for a cancelled order."""
         if self.status == self.Status.CANCELLED:
-            if self.menu.status == WeeklyMenu.Status.CANCELLED:
-                return "cancelled", f"Annulée : moins de {self.menu.min_dishes} plats commandés cette semaine"
-            return "cancelled", "Annulée"
-        if self.menu.is_open:
-            return "editable", "Confirmée, modifiable"
-        today = today or timezone.localdate()
-        dates = sorted({self.menu.delivery_date if line.slot == 1 else self.menu.last_delivery_date
-                        for line in self.lines.all()}) or [self.menu.delivery_date]
-        if today < dates[0]:
-            return "preparing", "En préparation"
-        if today in dates:
-            if self.delivery_mode == DeliveryMode.HOME:
-                return "today", "Livraison aujourd'hui"
-            return "today", "À récupérer aujourd'hui"
-        if today < dates[-1]:
-            return "preparing", "1er plat récupéré, 2ᵉ plat en préparation"
-        return "delivered", "Livrée"
+            return 0
+        steps = [line.step_in(self.menu) for line in self.lines.all()]
+        if steps:
+            return min(steps)
+        return 2 if self.menu.status in (WeeklyMenu.Status.SENT, WeeklyMenu.Status.ARCHIVED) else 1
+
+    def tracking(self) -> tuple[str, str]:
+        """Status shown to the student (code, label): ordered → confirmed → ready → picked_up,
+        or cancelled with its reason."""
+        if self.status == self.Status.CANCELLED:
+            refund = " Paiement remboursé." if self.payment_status == self.PaymentStatus.REFUNDED else ""
+            if self.cancelled_for_threshold:
+                return (
+                    "cancelled",
+                    f"Annulée : moins de {self.menu.min_dishes} plats commandés cette semaine, "
+                    f"le traiteur ne cuisine pas.{refund}",
+                )
+            return "cancelled", f"Annulée.{refund}"
+        code = TRACKING_STEPS[self.step - 1]
+        return code, TRACKING_LABELS[code]
 
     @property
     def is_delivered(self) -> bool:
-        return self.status == self.Status.CONFIRMED and timezone.localdate() >= self.menu.delivery_date
+        """At least one dish received: the student can rate."""
+        if self.status != self.Status.CONFIRMED:
+            return False
+        today = timezone.localdate()
+        return any(line.is_received(self.menu, today) for line in self.lines.all())
 
 
 class OrderLine(models.Model):
@@ -432,10 +546,17 @@ class OrderLine(models.Model):
         "plats (de 5 portions)", validators=[MinValueValidator(1), MaxValueValidator(MAX_DISHES_PER_WEEK)]
     )
     slot = models.PositiveSmallIntegerField(
-        "créneau de retrait", choices=[(1, "Créneau 1"), (2, "Créneau 2")], default=1
+        "jour de retrait", choices=[(1, "Jour 1"), (2, "Jour 2"), (3, "Jour 3")], default=1
     )
+    # Set by the caterer once the menu is confirmed (services.set_line_status). The team can
+    # correct them here if the caterer clicked by mistake.
+    ready_at = models.DateTimeField("prêt le", null=True, blank=True)
+    picked_up_at = models.DateTimeField("remis le", null=True, blank=True)
 
-    panels = [FieldRowPanel([FieldPanel("menu_item"), FieldPanel("quantity"), FieldPanel("slot")])]
+    panels = [
+        FieldRowPanel([FieldPanel("menu_item"), FieldPanel("quantity"), FieldPanel("slot")]),
+        FieldRowPanel([FieldPanel("ready_at"), FieldPanel("picked_up_at")]),
+    ]
 
     class Meta:
         verbose_name = "plat commandé"
@@ -447,6 +568,25 @@ class OrderLine(models.Model):
     @property
     def portions(self) -> int:
         return self.quantity * PORTIONS_PER_DISH
+
+    # The methods below take the menu as argument: callers already have it (order.menu), and
+    # reading self.order.menu here would cost one query per line.
+
+    def step_in(self, menu: WeeklyMenu) -> int:
+        """Step of this dish, from 1 to 4: ordered, confirmed (threshold reached), ready, picked up."""
+        if self.picked_up_at or menu.status == WeeklyMenu.Status.ARCHIVED:
+            return 4
+        if self.ready_at:
+            return 3
+        if menu.status == WeeklyMenu.Status.SENT:
+            return 2
+        return 1
+
+    def is_received(self, menu: WeeklyMenu, today: date | None = None) -> bool:
+        """Handed over, or its pickup day has come: the dish can be rated."""
+        if self.picked_up_at:
+            return True
+        return menu.slot_date(self.slot) <= (today or timezone.localdate())
 
     def save(self, *args, **kwargs):
         if self.menu_item_id and (not self.dish_id or self.dish_id != self.menu_item.dish_id):

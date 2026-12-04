@@ -1,42 +1,57 @@
-import { Download } from "lucide-react";
+import { Check, Download, MapPin, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { ApiError } from "@/api/client";
-import { downloadExport, useProduction, useProviderMenus, type ProviderMenu } from "@/api/queries";
+import { ApiError, type Schemas } from "@/api/client";
+import {
+  downloadExport,
+  useMarkReady,
+  useProviderMenus,
+  useSchedule,
+  useSetLineStatus,
+  type ProviderMenu,
+  type Schedule,
+  type ScheduleDay,
+  type SchedulePoint,
+} from "@/api/queries";
 import { Button } from "@/components/ui/button";
-import { Badge, EmptyState, PageLoader } from "@/components/ui/misc";
+import { Badge, Card, EmptyState, Notice, Page, PageLoader, PageTitle, Stat } from "@/components/ui/misc";
 import { deadline, longDay, plural, shortDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const STATUS_TONE = {
-  draft: "neutre",
-  published: "curcuma",
-  sent: "basilic",
-  cancelled: "neutre",
-  archived: "neutre",
-} as const;
-const STATUS_LABEL = {
-  draft: "Brouillon",
-  published: "Commandes ouvertes",
-  sent: "Envoyé",
-  cancelled: "Annulé (seuil non atteint)",
-  archived: "Archivé",
+type MenuStatus = Schemas["MenuStatusEnum"];
+
+const STATUS: Record<MenuStatus, { label: string; tone: "neutre" | "bleu" | "rouge" | "plein" }> = {
+  draft: { label: "Brouillon", tone: "neutre" },
+  published: { label: "Commandes ouvertes", tone: "neutre" },
+  sent: { label: "Confirmé : à préparer", tone: "bleu" },
+  cancelled: { label: "Annulé", tone: "rouge" },
+  archived: { label: "Terminé", tone: "plein" },
 };
 
-/** Space of the provider: the grouped order of each week, to cook and to hand out. */
+const errorText = (error: unknown) => (error instanceof ApiError ? error.message : "L'action n'a pas abouti.");
+
+/**
+ * Space of the caterer: the orders received, as they are prepared and handed over.
+ * Pickup day → point relais → dishes to cook ("Prêt") and students to serve ("Remis").
+ * The caterer does not order: this page is the only one, with the profile.
+ */
 export default function ProviderPage() {
   const menus = useProviderMenus();
   const [selectedId, setSelectedId] = useState<number | undefined>();
-  const selected = menus.data?.find((m) => m.id === selectedId) ?? menus.data?.[0];
-  const production = useProduction(selected?.id);
+  // By default, the week to prepare now (confirmed), else the most recent one.
+  const selected =
+    menus.data?.find((menu) => menu.id === selectedId) ??
+    menus.data?.find((menu) => menu.status === "sent") ??
+    menus.data?.[0];
+  const schedule = useSchedule(selected?.id);
 
   if (menus.isPending) return <PageLoader />;
   if (menus.isError) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-10">
-        <EmptyState title="Espace réservé">{menus.error.message}</EmptyState>
-      </div>
+      <Page>
+        <EmptyState title="Espace réservé aux traiteurs">{menus.error.message}</EmptyState>
+      </Page>
     );
   }
 
@@ -49,144 +64,255 @@ export default function ProviderPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-8 pb-28">
-      <h1 className="display text-[2.75rem] sm:text-[4rem]">Commandes groupées</h1>
-      <p className="mt-3 max-w-[40rem] text-lg text-encre-douce">
-        Les plats (de 5 portions) à cuisiner chaque semaine, répartis par créneau et par point relais, et la liste de remise des sacs.
-      </p>
+    <Page wide>
+      <PageTitle>Commandes reçues</PageTitle>
 
-      {menus.data.length === 0 ? (
+      {menus.data.length === 0 || !selected ? (
         <div className="mt-8">
-          <EmptyState title="Aucun menu publié">Les semaines apparaissent ici dès que l'équipe Cabas publie un menu.</EmptyState>
+          <EmptyState title="Aucune semaine pour l'instant" />
         </div>
       ) : (
         <>
-          <nav aria-label="Semaines" className="mt-8 flex gap-2 overflow-x-auto pb-2">
+          <nav aria-label="Semaines" className="mt-6 flex gap-2 overflow-x-auto pb-2">
             {menus.data.map((menu) => (
               <button
                 key={menu.id}
                 type="button"
                 onClick={() => setSelectedId(menu.id)}
-                aria-current={menu.id === selected?.id ? "true" : undefined}
+                aria-current={menu.id === selected.id ? "true" : undefined}
                 className={cn(
-                  "flex shrink-0 flex-col items-start rounded-label border px-4 py-2.5 text-left",
-                  menu.id === selected?.id ? "border-encre bg-encre text-givre" : "border-ligne-forte bg-papier hover:border-encre",
+                  "flex min-h-14 shrink-0 flex-col items-start justify-center rounded-label border px-4 py-2 text-left",
+                  menu.id === selected.id ? "border-encre bg-bleu" : "border-ligne-forte bg-papier hover:bg-bleu-clair",
                 )}
               >
-                <span className="condensed font-bold">Semaine du {shortDay(menu.week_start)}</span>
-                <span className="text-sm opacity-80">{plural(menu.orders_count, "commande")}</span>
+                <span className="font-bold">Semaine du {shortDay(menu.week_start)}</span>
+                <span className="text-sm">
+                  {STATUS[menu.status ?? "draft"].label} · {plural(menu.dishes_total, "plat")}
+                </span>
               </button>
             ))}
           </nav>
 
-          {selected && (
-            <section className="mt-8 flex flex-col gap-8" aria-label={`Semaine du ${shortDay(selected.week_start)}`}>
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex flex-col gap-1">
-                  <Badge tone={STATUS_TONE[selected.status ?? "draft"]} className="self-start">
-                    {STATUS_LABEL[selected.status ?? "draft"]}
-                  </Badge>
-                  <p className="mt-2">
-                    Commandes jusqu'au {deadline(selected.order_deadline)}.{" "}
-                    {selected.slots.map((slot) => (
-                      <span key={slot.number}>
-                        Créneau {slot.number} : {longDay(slot.date)}, {slot.window}.{" "}
-                      </span>
-                    ))}
-                  </p>
-                  {production.data && (
-                    <>
-                      <p className="condensed text-2xl font-bold">
-                        {plural(production.data.dishes_total, "plat")} ({production.data.portions_total} portions) pour{" "}
-                        {plural(production.data.orders_count, "commande")}
-                      </p>
-                      <p className={production.data.threshold_reached ? "text-basilic-fonce" : "text-encre-douce"}>
-                        {production.data.threshold_reached
-                          ? `Seuil de ${production.data.min_dishes} plats atteint : la semaine est confirmée.`
-                          : `Seuil de ${production.data.min_dishes} plats pas encore atteint.`}
-                      </p>
-                    </>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="secondary" onClick={() => download(selected, "production")}>
-                    <Download aria-hidden />
-                    Bon de production
-                  </Button>
-                  <Button variant="secondary" onClick={() => download(selected, "distribution")}>
-                    <Download aria-hidden />
-                    Liste de remise
-                  </Button>
-                </div>
-              </div>
+          {schedule.isPending && <PageLoader />}
+          {schedule.isError && <EmptyState title="Les commandes ne se sont pas chargées">Rechargez la page.</EmptyState>}
+          {schedule.data && <WeekSchedule key={selected.id} menu={selected} schedule={schedule.data} />}
 
-              {production.isPending && <PageLoader />}
-              {production.data && (
-                <>
-                  <div className="overflow-x-auto rounded-label border border-ligne-forte bg-papier">
-                    <table className="w-full min-w-[40rem] text-sm">
-                      <caption className="sr-only">Plats de 5 portions par plat, par créneau et par point relais</caption>
-                      <thead>
-                        <tr className="border-b border-ligne-forte text-left">
-                          <th scope="col" className="p-3 font-semibold">Plat</th>
-                          <th scope="col" className="p-3 text-right font-semibold">Plats</th>
-                          <th scope="col" className="p-3 text-right font-semibold">Portions</th>
-                          <th scope="col" className="p-3 text-right font-semibold">Créneau 1</th>
-                          <th scope="col" className="p-3 text-right font-semibold">Créneau 2</th>
-                          {production.data.points.map((point) => (
-                            <th key={point.id} scope="col" className="p-3 text-right font-semibold">
-                              {point.name}
-                            </th>
-                          ))}
-                          <th scope="col" className="p-3 text-right font-semibold">À domicile</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {production.data.dishes.map((dish) => (
-                          <tr key={dish.dish_id} className="border-b border-ligne last:border-0">
-                            <th scope="row" className="p-3 text-left font-medium">{dish.dish_name}</th>
-                            <td className="tabular p-3 text-right text-base font-bold">{dish.total_dishes}</td>
-                            <td className="tabular p-3 text-right">{dish.total_portions}</td>
-                            <td className="tabular p-3 text-right">{dish.slot_1 || "–"}</td>
-                            <td className="tabular p-3 text-right">{dish.slot_2 || "–"}</td>
-                            {dish.by_point_list.map((count, index) => (
-                              <td key={production.data.points[index].id} className="tabular p-3 text-right">
-                                {count || "–"}
-                              </td>
-                            ))}
-                            <td className="tabular p-3 text-right">{dish.home || "–"}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <div className="grid gap-4 md:grid-cols-2">
-                    {production.data.distribution.map((group) => (
-                      <section key={group.group} className="rounded-label border border-ligne-forte bg-papier p-4">
-                        <h2 className="condensed text-xl font-bold">{group.group}</h2>
-                        <p className="text-sm text-encre-douce">{plural(group.orders.length, "sac")} à préparer</p>
-                        <ul className="mt-3 flex flex-col divide-y divide-ligne text-sm">
-                          {group.orders.map((o) => (
-                            <li key={o.order_id} className="py-2">
-                              <p className="font-semibold">
-                                N°{o.order_id}, {o.student}
-                                {o.phone && <span className="font-normal text-encre-douce"> ({o.phone})</span>}
-                              </p>
-                              {o.address && <p className="text-encre-douce">{o.address}</p>}
-                              <p>{o.content}</p>
-                            </li>
-                          ))}
-                        </ul>
-                      </section>
-                    ))}
-                  </div>
-                </>
-              )}
-            </section>
-          )}
+          <div className="mt-10 flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => download(selected, "production")}>
+              <Download aria-hidden />
+              Bon de production
+            </Button>
+            <Button variant="secondary" onClick={() => download(selected, "distribution")}>
+              <Download aria-hidden />
+              Liste de remise
+            </Button>
+          </div>
         </>
       )}
-    </div>
+    </Page>
+  );
+}
+
+function WeekSchedule({ menu, schedule }: { menu: ProviderMenu; schedule: Schedule }) {
+  const status = menu.status ?? "draft";
+  const ready = schedule.days.reduce((sum, day) => sum + day.ready_total, 0);
+  const pickedUp = schedule.days.reduce((sum, day) => sum + day.picked_up_total, 0);
+  const days = schedule.days.filter((day) => day.dishes_total > 0);
+
+  return (
+    <section className="mt-6 flex flex-col gap-8" aria-label={`Semaine du ${shortDay(menu.week_start)}`}>
+      <div className="flex flex-col gap-4">
+        <Badge tone={STATUS[status].tone} className="self-start">
+          {STATUS[status].label}
+        </Badge>
+        {status === "published" && (
+          <Notice>
+            Commandes ouvertes jusqu'au {deadline(menu.order_deadline)}. Vous préparez ensuite, si {menu.min_dishes ?? 4}{" "}
+            plats sont commandés.
+          </Notice>
+        )}
+        {status === "cancelled" && (
+          <Notice tone="rouge" title="Semaine annulée">
+            Moins de {menu.min_dishes ?? 4} plats commandés : rien à préparer.
+          </Notice>
+        )}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Stat value={schedule.orders_count} label={schedule.orders_count > 1 ? "commandes" : "commande"} />
+          <Stat value={schedule.dishes_total} label={`plats · ${schedule.dishes_total * 5} portions`} />
+          <Stat value={`${ready} / ${schedule.dishes_total}`} label="prêts" />
+          <Stat value={`${pickedUp} / ${schedule.dishes_total}`} label="remis" />
+        </div>
+      </div>
+
+      {days.length === 0 && status !== "cancelled" && <EmptyState title="Aucun plat commandé pour l'instant" />}
+      {days.map((day) => (
+        <DaySchedule key={day.slot} menuId={menu.id} day={day} canUpdate={schedule.can_update} />
+      ))}
+    </section>
+  );
+}
+
+function DaySchedule({ menuId, day, canUpdate }: { menuId: number; day: ScheduleDay; canUpdate: boolean }) {
+  return (
+    <section aria-labelledby={`day-${day.slot}`} className="flex flex-col gap-4">
+      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-ligne pb-2">
+        <h2 id={`day-${day.slot}`} className="condensed text-2xl font-bold first-letter:uppercase">
+          {longDay(day.date)}
+          {day.window && <span className="font-medium text-encre-douce"> · {day.window}</span>}
+        </h2>
+        <p className="tabular text-sm text-encre-douce">
+          {plural(day.dishes_total, "plat")} · {day.ready_total} prêt{day.ready_total > 1 ? "s" : ""} ·{" "}
+          {day.picked_up_total} remis
+        </p>
+      </header>
+      <div className="grid gap-5 lg:grid-cols-2">
+        {day.points.map((point) => (
+          <PointSchedule
+            key={point.point_id ?? "home"}
+            menuId={menuId}
+            slot={day.slot}
+            point={point}
+            canUpdate={canUpdate}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function PointSchedule({
+  menuId,
+  slot,
+  point,
+  canUpdate,
+}: {
+  menuId: number;
+  slot: number;
+  point: SchedulePoint;
+  canUpdate: boolean;
+}) {
+  const markReady = useMarkReady(menuId);
+  const setStatus = useSetLineStatus(menuId);
+  const busy = markReady.isPending || setStatus.isPending;
+  const onError = (error: unknown) => toast.error(errorText(error));
+
+  return (
+    <Card className="flex flex-col gap-5">
+      <header className="flex items-start gap-2">
+        <MapPin className="mt-1 size-5 shrink-0 text-rouge-fonce" aria-hidden />
+        <div>
+          <h3 className="condensed text-xl font-bold">{point.name}</h3>
+          {point.address && <p className="text-sm text-encre-douce">{point.address}</p>}
+        </div>
+      </header>
+
+      <div>
+        <h4 className="text-sm font-semibold text-encre-douce">À préparer</h4>
+        <ul className="mt-2 flex flex-col divide-y divide-ligne">
+          {point.dishes.map((dish) => {
+            const allReady = dish.ready >= dish.quantity;
+            return (
+              <li key={dish.dish_id} className="flex min-h-14 items-center justify-between gap-3 py-2">
+                <span>
+                  <span className="tabular text-lg font-bold">{dish.quantity} ×</span> {dish.dish_name}
+                </span>
+                {allReady ? (
+                  <Badge tone="bleu">
+                    <Check className="size-3.5" aria-hidden />
+                    Prêt
+                  </Badge>
+                ) : (
+                  // One tap for all the orders of this dish at this point relais. (Home deliveries
+                  // have no point: they are marked ready one by one, below.)
+                  canUpdate &&
+                  point.point_id !== null && (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() =>
+                        markReady.mutate({ dish_id: dish.dish_id, slot, collection_point_id: point.point_id }, { onError })
+                      }
+                    >
+                      Prêt
+                    </Button>
+                  )
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <div>
+        <h4 className="text-sm font-semibold text-encre-douce">À remettre</h4>
+        <ul className="mt-2 flex flex-col gap-3">
+          {point.orders.map((order) => (
+            <li key={order.order_id} className="rounded-label bg-fond p-3">
+              <p className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-semibold">
+                  {order.student}
+                  {order.phone && <span className="font-normal text-encre-douce"> · {order.phone}</span>}
+                </span>
+                <span className="text-sm">
+                  Code <strong className="tabular tracking-widest">{order.pickup_code || "–"}</strong>
+                </span>
+              </p>
+              {order.address && <p className="text-sm text-encre-douce">{order.address}</p>}
+              <ul className="mt-2 flex flex-col gap-2">
+                {order.lines.map((line) => (
+                  <li key={line.line_id} className="flex min-h-11 items-center justify-between gap-3">
+                    <span>
+                      {line.quantity} × {line.dish_name}
+                    </span>
+                    {line.step >= 4 ? (
+                      <span className="flex items-center gap-1">
+                        <Badge tone="plein">
+                          <Check className="size-3.5" aria-hidden />
+                          Remis
+                        </Badge>
+                        {canUpdate && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={busy}
+                            aria-label={`Annuler la remise de ${line.dish_name} à ${order.student}`}
+                            onClick={() => setStatus.mutate({ lineId: line.line_id, status: "ready" }, { onError })}
+                          >
+                            <Undo2 aria-hidden />
+                          </Button>
+                        )}
+                      </span>
+                    ) : line.step === 3 ? (
+                      canUpdate ? (
+                        <Button
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => setStatus.mutate({ lineId: line.line_id, status: "picked_up" }, { onError })}
+                        >
+                          Remis
+                        </Button>
+                      ) : (
+                        <Badge tone="bleu">Prêt</Badge>
+                      )
+                    ) : canUpdate && point.point_id === null ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => setStatus.mutate({ lineId: line.line_id, status: "ready" }, { onError })}
+                      >
+                        Prêt
+                      </Button>
+                    ) : (
+                      <Badge>À préparer</Badge>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Card>
   );
 }
