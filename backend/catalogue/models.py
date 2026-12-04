@@ -3,15 +3,24 @@
 The dish carries everything the student needs to choose safely: price, diets,
 the 14 regulated allergens (INCO regulation 1169/2011), nutrition, storage.
 Tags (épicé, riz, cuisine asiatique...) feed the recommendation engine.
+
+A dish is sold as a "plat" of PORTIONS_PER_DISH portions (5 meals). Its cost is computed
+from its ingredients (Ingredient + DishIngredient) and the price scale shared by all
+the dishes (PricingSettings), as in the "Recettes" tab of the economic model (Excel v5).
 """
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django import forms
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
-from wagtail.admin.panels import FieldPanel, FieldRowPanel, MultiFieldPanel
+from modelcluster.fields import ParentalKey
+from modelcluster.models import ClusterableModel
+from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFieldPanel
+
+PORTIONS_PER_DISH = 5  # one order = one dish of 5 portions (5 meals)
+CENT = Decimal("0.01")
 
 
 class Diet(models.TextChoices):
@@ -97,7 +106,141 @@ class Provider(models.Model):
         return self.name
 
 
-class Dish(models.Model):
+class PricingSettings(models.Model):
+    """Price scale shared by all the dishes (one row, edited in the back-office).
+
+    Default values: economic model v5 (professional caterer paid 20 €/h, 12 dishes a week).
+    """
+
+    hourly_rate = models.DecimalField(
+        "taux horaire du traiteur (€/h)", max_digits=6, decimal_places=2, default=Decimal("20.00"),
+        help_text="Ce que garde le traiteur par heure : les cotisations sont ajoutées au prix.",
+    )
+    minutes_per_portion = models.DecimalField(
+        "minutes de travail par portion", max_digits=5, decimal_places=2, default=Decimal("3.00"),
+        help_text="À chronométrer avec un traiteur. 1 minute de plus par portion ≈ +0,40 € par repas.",
+    )
+    fixed_hours_per_week = models.DecimalField(
+        "temps fixe par semaine (h)", max_digits=5, decimal_places=2, default=Decimal("1.50"),
+        help_text="Approvisionnement, mise en place, nettoyage, livraisons aux points relais.",
+    )
+    reference_dishes = models.PositiveSmallIntegerField(
+        "plats de référence par semaine", default=12,
+        help_text="Volume sur lequel le temps fixe est réparti pour fixer le prix (12 plats = 60 portions). "
+        "Ce n'est pas un minimum : le minimum est le seuil du menu de la semaine.",
+    )
+    contributions_rate = models.DecimalField(
+        "cotisations sur le chiffre d'affaires", max_digits=5, decimal_places=4, default=Decimal("0.1250"),
+        help_text="Micro-entrepreneur, vente : 12,3 % de cotisations + 0,2 % de formation professionnelle.",
+    )
+    box_price = models.DecimalField(
+        "prix d'une boîte TTC (€)", max_digits=5, decimal_places=3, default=Decimal("0.127"),
+        help_text="Boîte carton 750 ml, lot de 500 à 52,90 € HT chez Metro, TVA 20 %.",
+    )
+    waste_rate = models.DecimalField(
+        "ratés et pertes (% du coût des ingrédients)", max_digits=5, decimal_places=4, default=Decimal("0.0300")
+    )
+    payment_fee_rate = models.DecimalField(
+        "frais de paiement", max_digits=5, decimal_places=4, default=Decimal("0.0250"),
+        help_text="Prestataire de paiement (Stripe), environ 2,2 % arrondi à 2,5 %.",
+    )
+
+    panels = [
+        FieldRowPanel([FieldPanel("hourly_rate"), FieldPanel("minutes_per_portion")]),
+        FieldRowPanel([FieldPanel("fixed_hours_per_week"), FieldPanel("reference_dishes")]),
+        FieldRowPanel([FieldPanel("contributions_rate"), FieldPanel("payment_fee_rate")]),
+        FieldRowPanel([FieldPanel("box_price"), FieldPanel("waste_rate")]),
+    ]
+
+    class Meta:
+        verbose_name = "barème des prix"
+        verbose_name_plural = "barème des prix"
+
+    def __str__(self):
+        return "Barème des prix"
+
+    @classmethod
+    def load(cls) -> "PricingSettings":
+        return cls.objects.order_by("pk").first() or cls.objects.create()
+
+    def labour_per_portion(self) -> Decimal:
+        """Work time of one portion, fixed time of the week included, times the hourly rate."""
+        reference_portions = max(self.reference_dishes, 1) * PORTIONS_PER_DISH
+        hours = self.fixed_hours_per_week / reference_portions + self.minutes_per_portion / 60
+        return hours * self.hourly_rate
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        for dish in Dish.objects.all():
+            dish.refresh_costs()
+
+
+class Ingredient(models.Model):
+    """An ingredient as the caterer buys it (professional pack, Metro or wholesaler price)."""
+
+    class Unit(models.TextChoices):
+        GRAM = "g", "grammes"
+        ML = "ml", "millilitres"
+        PIECE = "piece", "pièces"
+        PORTION = "portion", "portions (forfait)"
+
+    name = models.CharField("ingrédient", max_length=120)
+    pack_label = models.CharField("format acheté", max_length=80, blank=True, help_text="Ex. « sac 5 kg ».")
+    pack_quantity = models.DecimalField(
+        "quantité dans le paquet", max_digits=9, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))]
+    )
+    unit = models.CharField("unité", max_length=10, choices=Unit.choices, default=Unit.GRAM)
+    pack_price_ht = models.DecimalField(
+        "prix du paquet HT (€)", max_digits=8, decimal_places=2, validators=[MinValueValidator(Decimal("0"))]
+    )
+    vat_rate = models.DecimalField(
+        "TVA payée", max_digits=5, decimal_places=4, default=Decimal("0.0550"),
+        help_text="5,5 % sur l'alimentation. Un micro-entrepreneur ne la récupère pas. 0 si le traiteur la récupère.",
+    )
+    keeps_after_opening = models.BooleanField(
+        "le reste se garde", default=True,
+        help_text="Décoché : à utiliser sous 72 h une fois ouvert (conserve, brique, fromage râpé).",
+    )
+    price_source = models.CharField(
+        "magasin du relevé", max_length=120, blank=True, help_text="Vide = prix estimé, pas encore relevé."
+    )
+    price_checked_on = models.DateField("date du relevé", null=True, blank=True)
+
+    panels = [
+        FieldRowPanel([FieldPanel("name"), FieldPanel("pack_label")]),
+        FieldRowPanel([FieldPanel("pack_quantity"), FieldPanel("unit")]),
+        FieldRowPanel([FieldPanel("pack_price_ht"), FieldPanel("vat_rate")]),
+        FieldPanel("keeps_after_opening"),
+        FieldRowPanel([FieldPanel("price_source"), FieldPanel("price_checked_on")]),
+    ]
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "ingrédient"
+        verbose_name_plural = "ingrédients"
+        constraints = [models.UniqueConstraint(fields=["name", "pack_label"], name="one_ingredient_per_pack")]
+
+    def __str__(self):
+        return f"{self.name} ({self.pack_label})" if self.pack_label else self.name
+
+    @property
+    def pack_price_ttc(self) -> Decimal:
+        return self.pack_price_ht * (1 + self.vat_rate)
+
+    @property
+    def is_estimate(self) -> bool:
+        return self.price_checked_on is None
+
+    def cost_of(self, quantity: Decimal) -> Decimal:
+        return self.pack_price_ttc * Decimal(quantity) / self.pack_quantity
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        for dish in Dish.objects.filter(recipe_lines__ingredient=self).distinct():
+            dish.refresh_costs()
+
+
+class Dish(ClusterableModel):
     provider = models.ForeignKey(
         Provider, on_delete=models.PROTECT, related_name="dishes", verbose_name="prestataire"
     )
@@ -112,10 +255,28 @@ class Dish(models.Model):
         verbose_name="photo",
     )
     price = models.DecimalField(
-        "prix étudiant (€)",
+        "prix du plat de 5 portions (€)",
         max_digits=6,
         decimal_places=2,
         validators=[MinValueValidator(Decimal("0.50"))],
+        help_text="Prix payé par l'étudiant pour 5 repas. Reprenez ou arrondissez le prix calculé ci-dessous.",
+    )
+    # Costs per portion, computed from the recipe and the price scale (see refresh_costs).
+    cost_ingredients = models.DecimalField(
+        "ingrédients par portion (€)", max_digits=6, decimal_places=2, null=True, blank=True, editable=False
+    )
+    cost_labour = models.DecimalField(
+        "main-d'œuvre par portion (€)", max_digits=6, decimal_places=2, null=True, blank=True, editable=False
+    )
+    cost_box = models.DecimalField(
+        "boîte par portion (€)", max_digits=6, decimal_places=2, null=True, blank=True, editable=False
+    )
+    cost_charges = models.DecimalField(
+        "cotisations et frais par portion (€)", max_digits=6, decimal_places=2, null=True, blank=True, editable=False
+    )
+    computed_price = models.DecimalField(
+        "prix calculé du plat (€)", max_digits=6, decimal_places=2, null=True, blank=True, editable=False,
+        help_text="Calculé à partir des ingrédients et du barème. Vide tant que la recette n'est pas saisie.",
     )
     portion_grams = models.PositiveSmallIntegerField("portion (g)", null=True, blank=True)
     calories_kcal = models.PositiveSmallIntegerField("énergie (kcal)", null=True, blank=True)
@@ -151,6 +312,21 @@ class Dish(models.Model):
                 FieldRowPanel([FieldPanel("price"), FieldPanel("portion_grams")]),
             ],
             heading="Le plat",
+        ),
+        MultiFieldPanel(
+            [
+                InlinePanel("recipe_lines", label="Ingrédient", heading="Recette (pour une portion)"),
+                FieldRowPanel(
+                    [
+                        FieldPanel("cost_ingredients", read_only=True),
+                        FieldPanel("cost_labour", read_only=True),
+                        FieldPanel("cost_box", read_only=True),
+                        FieldPanel("cost_charges", read_only=True),
+                    ]
+                ),
+                FieldPanel("computed_price", read_only=True),
+            ],
+            heading="Prix détaillé (calculé à l'enregistrement)",
         ),
         MultiFieldPanel(
             [
@@ -196,7 +372,83 @@ class Dish(models.Model):
             self.is_vegetarian = True
         if self.is_vegetarian:
             self.contains_pork = False
-        super().save(*args, **kwargs)
+        super().save(*args, **kwargs)  # also saves the recipe lines (modelcluster)
+        self.refresh_costs()
+
+    @property
+    def price_per_meal(self) -> Decimal:
+        return (self.price / PORTIONS_PER_DISH).quantize(CENT, ROUND_HALF_UP)
+
+    def price_breakdown(self, settings: "PricingSettings | None" = None) -> dict | None:
+        """Cost of one portion, line by line, and the price of the dish (economic model v5).
+
+            ingredients = sum(pack price TTC × quantity / pack quantity) × (1 + waste)
+            labour      = (fixed time / reference portions + minutes per portion / 60) × hourly rate
+            box         = price of one box
+            meal price  = (ingredients + labour + box) / (1 − contributions) × (1 + payment fee)
+            dish price  = meal price × 5
+        """
+        lines = list(self.recipe_lines.select_related("ingredient"))
+        if not lines:
+            return None
+        settings = settings or PricingSettings.load()
+        ingredients = sum((line.cost for line in lines), Decimal("0")) * (1 + settings.waste_rate)
+        labour = settings.labour_per_portion()
+        box = settings.box_price
+        cost = ingredients + labour + box
+        meal = cost / (1 - settings.contributions_rate) * (1 + settings.payment_fee_rate)
+        return {
+            "ingredients": ingredients.quantize(CENT, ROUND_HALF_UP),
+            "labour": labour.quantize(CENT, ROUND_HALF_UP),
+            "box": box.quantize(CENT, ROUND_HALF_UP),
+            "charges": (meal - cost).quantize(CENT, ROUND_HALF_UP),
+            "meal_price": meal.quantize(CENT, ROUND_HALF_UP),
+            "dish_price": (meal * PORTIONS_PER_DISH).quantize(CENT, ROUND_HALF_UP),
+        }
+
+    def refresh_costs(self) -> None:
+        """Store the price breakdown on the dish (shown in the back-office and the app)."""
+        if not self.pk:
+            return
+        b = self.price_breakdown()
+        values = {
+            "cost_ingredients": b and b["ingredients"],
+            "cost_labour": b and b["labour"],
+            "cost_box": b and b["box"],
+            "cost_charges": b and b["charges"],
+            "computed_price": b and b["dish_price"],
+        }
+        Dish.objects.filter(pk=self.pk).update(**values)
+        for key, value in values.items():
+            setattr(self, key, value)
+
+
+class DishIngredient(models.Model):
+    """One line of a recipe: how much of an ingredient goes into one portion."""
+
+    dish = ParentalKey(Dish, on_delete=models.CASCADE, related_name="recipe_lines")
+    ingredient = models.ForeignKey(
+        Ingredient, on_delete=models.PROTECT, related_name="recipe_lines", verbose_name="ingrédient"
+    )
+    quantity_per_portion = models.DecimalField(
+        "quantité par portion", max_digits=8, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))],
+        help_text="Dans l'unité de l'ingrédient (grammes, ml, pièces, ou 1 pour un forfait).",
+    )
+
+    panels = [FieldRowPanel([FieldPanel("ingredient"), FieldPanel("quantity_per_portion")])]
+
+    class Meta:
+        verbose_name = "ingrédient de la recette"
+        verbose_name_plural = "recette"
+        constraints = [models.UniqueConstraint(fields=["dish", "ingredient"], name="ingredient_once_per_dish")]
+
+    def __str__(self):
+        return f"{self.quantity_per_portion} {self.ingredient.get_unit_display()} de {self.ingredient.name}"
+
+    @property
+    def cost(self) -> Decimal:
+        """Cost of this ingredient in one portion, TTC."""
+        return self.ingredient.cost_of(self.quantity_per_portion)
 
 
 def diet_allows(dish: Dish, diet: str) -> bool:

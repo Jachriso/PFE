@@ -38,11 +38,23 @@
   {% else %}
     <p>
       <strong>{{ menu }}</strong> · {{ menu.provider }} · {{ menu.get_status_display }}<br>
-      Commandes jusqu'au {{ menu.order_deadline|date:"l j F Y à H\hi" }} · remise le {{ menu.delivery_date|date:"l j F" }} ({{ menu.delivery_window }})
+      Commandes jusqu'au {{ menu.order_deadline|date:"l j F Y à H\hi" }} ·
+      {% for slot in menu.slots %}créneau {{ slot.number }} le {{ slot.date|date:"l j F" }} ({{ slot.window }}){% if not forloop.last %} · {% endif %}{% endfor %}<br>
+      Points relais livrés : {% for p in menu.collection_points.all %}{{ p.name }}{% if not forloop.last %}, {% endif %}{% empty %}aucun{% endfor %}
     </p>
+    {% if menu.status == "published" or menu.status == "draft" %}
+      <p class="cabas-alert">
+        {% if summary.threshold_reached %}
+          Seuil atteint : {{ summary.dishes_total }} plats commandés sur {{ summary.min_dishes }} minimum. Le menu partira chez le traiteur à la date limite.
+        {% else %}
+          Seuil pas encore atteint : {{ summary.dishes_total }} plat{{ summary.dishes_total|pluralize }} sur {{ summary.min_dishes }} minimum. Sans assez de commandes à la date limite, la commande <code>close_menus</code> annule le menu.
+        {% endif %}
+      </p>
+    {% endif %}
 
     <div class="cabas-kpis">
       <div class="cabas-kpi"><strong>{{ summary.orders_count }}</strong><span>commandes confirmées</span></div>
+      <div class="cabas-kpi"><strong>{{ summary.dishes_total }} / {{ summary.min_dishes }}</strong><span>plats commandés / seuil</span></div>
       <div class="cabas-kpi"><strong>{{ summary.portions_total }}</strong><span>portions à cuisiner</span></div>
       <div class="cabas-kpi"><strong>{{ summary.revenue_total|floatformat:2 }} €</strong><span>montant total</span></div>
       <div class="cabas-kpi"><strong>{{ students_completed }} / {{ students_total }}</strong><span>étudiants au profil complet</span></div>
@@ -56,7 +68,10 @@
         <thead>
           <tr>
             <th style="min-width: 14rem;">Plat</th>
-            <th class="cabas-num">Total</th>
+            <th class="cabas-num">Plats</th>
+            <th class="cabas-num">Portions</th>
+            <th class="cabas-num">Créneau 1</th>
+            <th class="cabas-num">Créneau 2</th>
             {% for p in summary.points %}<th class="cabas-num">{{ p.name }}</th>{% endfor %}
             <th class="cabas-num">À domicile</th>
           </tr>
@@ -65,7 +80,10 @@
           {% for d in summary.dishes %}
             <tr>
               <td>{{ d.dish_name }}</td>
-              <td class="cabas-num"><strong>{{ d.total_portions }}</strong></td>
+              <td class="cabas-num"><strong>{{ d.total_dishes }}</strong></td>
+              <td class="cabas-num">{{ d.total_portions }}</td>
+              <td class="cabas-num">{{ d.slot_1 }}</td>
+              <td class="cabas-num">{{ d.slot_2 }}</td>
               {% for n in d.by_point_list %}<td class="cabas-num">{{ n }}</td>{% endfor %}
               <td class="cabas-num">{{ d.home }}</td>
             </tr>
@@ -82,14 +100,14 @@
       {% for group in summary.distribution %}
         <h3 class="w-h4">{{ group.group }} · {{ group.orders|length }} commande{{ group.orders|length|pluralize }}</h3>
         <table class="listing">
-          <thead><tr><th>N°</th><th>Étudiant</th><th>Plats</th><th class="cabas-num">Portions</th><th>Paiement</th>{% if group.group == "Livraison à domicile" %}<th>Adresse</th>{% endif %}</tr></thead>
+          <thead><tr><th>N°</th><th>Étudiant</th><th>Plats</th><th class="cabas-num">Plats</th><th>Paiement</th>{% if group.group == "Livraison à domicile" %}<th>Adresse</th>{% endif %}</tr></thead>
           <tbody>
             {% for o in group.orders %}
               <tr>
                 <td>{{ o.order_id }}</td>
                 <td>{{ o.student }}{% if o.phone %}<br><small>{{ o.phone }}</small>{% endif %}</td>
                 <td>{{ o.content }}</td>
-                <td class="cabas-num">{{ o.portions }}</td>
+                <td class="cabas-num">{{ o.dishes }}</td>
                 <td>{{ o.payment_status }}</td>
                 {% if group.group == "Livraison à domicile" %}<td>{{ o.address }}</td>{% endif %}
               </tr>

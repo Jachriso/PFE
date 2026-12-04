@@ -2,7 +2,7 @@
   <h2 id="cabas-week-title" class="w-h3 w-mt-0">Cabas cette semaine</h2>
   {% if menu %}
     <p>{{ menu }} · {{ menu.provider }} · commandes jusqu'au {{ menu.order_deadline|date:"l j F à H\hi" }}</p>
-    <p><strong>{{ orders_count }}</strong> commande{{ orders_count|pluralize }} · <strong>{{ students_total }}</strong> étudiant{{ students_total|pluralize }} inscrit{{ students_total|pluralize }} · <strong>{{ open_issues_count }}</strong> signalement{{ open_issues_count|pluralize }} à traiter</p>
+    <p><strong>{{ orders_count }}</strong> commande{{ orders_count|pluralize }} · <strong>{{ dishes_ordered }} / {{ menu.min_dishes }}</strong> plats (seuil) · <strong>{{ students_total }}</strong> étudiant{{ students_total|pluralize }} inscrit{{ students_total|pluralize }} · <strong>{{ open_issues_count }}</strong> signalement{{ open_issues_count|pluralize }} à traiter</p>
   {% else %}
     <p>Aucun menu publié pour l'instant. Créez-en un dans Commandes &gt; Menus de la semaine.</p>
   {% endif %}

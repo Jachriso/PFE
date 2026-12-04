@@ -6,12 +6,19 @@ import { useOptions, useSaveProfile, type Me, type Profile, type ProfileInput } 
 import { AddressAutocomplete } from "@/components/AddressAutocomplete";
 import { PointsMap } from "@/components/PointsMap";
 import { Button } from "@/components/ui/button";
-import { ChoiceGroup, Chip, Field, FormError, Input } from "@/components/ui/form";
+import { ChoiceGroup, Chip, Field, FormError, Input, Select } from "@/components/ui/form";
 import { PageLoader } from "@/components/ui/misc";
 import { euros } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const KIND_ORDER = ["base", "protein", "cuisine", "style"] as const;
+
+const KIND_LABEL: Record<string, string> = {
+  crous: "Résidence Crous",
+  student_house: "Maison étudiante",
+  school: "École partenaire",
+  other: "Point relais",
+};
 
 function initialState(profile: Profile | undefined, me: Me): ProfileInput {
   return {
@@ -23,7 +30,7 @@ function initialState(profile: Profile | undefined, me: Me): ProfileInput {
     allergens: profile?.allergens ?? [],
     liked_tags: profile?.liked_tags ?? [],
     weekly_budget: profile?.weekly_budget ? String(Number(profile.weekly_budget)) : "45",
-    meals_per_week: profile?.meals_per_week ?? 10,
+    dishes_per_week: profile?.dishes_per_week ?? 2,
     delivery_mode: profile?.delivery_mode ?? "pickup",
     collection_point: profile?.collection_point ?? null,
     address_line: profile?.address_line ?? "",
@@ -78,7 +85,8 @@ export function ProfileForm({
   if (!options.data) return <FormError message="Impossible de charger les listes de choix. Rechargez la page." />;
 
   const budget = Number(form.weekly_budget || 0);
-  const meals = Number(form.meals_per_week || 0);
+  // A dish = 5 portions = 5 meals.
+  const meals = Number(form.dishes_per_week || 0) * 5;
   const points = options.data.collection_points;
 
   function submit(event: FormEvent) {
@@ -103,7 +111,7 @@ export function ProfileForm({
           <h2 id="profil-vous" className={sectionTitle}>
             Vous
           </h2>
-          <p className="mt-1 text-sm text-encre-douce">Votre nom figure sur le sac remis au point de collecte.</p>
+          <p className="mt-1 text-sm text-encre-douce">Votre nom figure sur le sac remis au point relais.</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Prénom" htmlFor="first_name" error={errors.first_name}>
@@ -192,25 +200,24 @@ export function ProfileForm({
             Votre semaine
           </h2>
           <p className="mt-1 text-sm text-encre-douce">
-            Repère du projet : 10 repas Cabas et 4 déjeuners au Crous à 1 € tiennent sous 200 € par mois.
+            Chaque semaine, vous choisissez 1 ou 2 plats de 5 portions dans la carte du traiteur : 5 ou 10 repas.
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
-            label="Repas Cabas par semaine"
-            htmlFor="meals_per_week"
-            hint="Entre 1 et 14."
-            error={errors.meals_per_week}
+            label="Plats Cabas par semaine"
+            htmlFor="dishes_per_week"
+            hint="Un plat = 5 portions."
+            error={errors.dishes_per_week}
           >
-            <Input
-              id="meals_per_week"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={14}
-              value={form.meals_per_week ?? ""}
-              onChange={(e) => set("meals_per_week", e.target.value === "" ? undefined : Number(e.target.value))}
-            />
+            <Select
+              id="dishes_per_week"
+              value={form.dishes_per_week ?? 2}
+              onChange={(e) => set("dishes_per_week", Number(e.target.value))}
+            >
+              <option value={1}>1 plat (5 repas)</option>
+              <option value={2}>2 plats (10 repas)</option>
+            </Select>
           </Field>
           <Field
             label="Budget par semaine (€)"
@@ -247,8 +254,8 @@ export function ProfileForm({
           <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Mode de remise">
             {(
               [
-                { value: "pickup", label: "Point de collecte", detail: "Gratuit, près de votre école ou de chez vous", Icon: MapPin },
-                { value: "home", label: "Livraison à domicile", detail: "Avec des frais de livraison", Icon: Bike },
+                { value: "pickup", label: "Point relais", detail: "Gratuit : résidence Crous ou maison étudiante", Icon: MapPin },
+                { value: "home", label: "Livraison à domicile", detail: "Option payante, pas proposée toutes les semaines", Icon: Bike },
               ] as const
             ).map(({ value, label, detail, Icon }) => (
               <label
@@ -275,7 +282,7 @@ export function ProfileForm({
           </div>
 
           {form.delivery_mode === "pickup" ? (
-            <ChoiceGroup legend="Point de collecte" error={errors.collection_point}>
+            <ChoiceGroup legend="Point relais" error={errors.collection_point}>
               <PointsMap points={points} selectedId={form.collection_point} onSelect={(id) => set("collection_point", id)} />
               <div className="grid gap-2 sm:grid-cols-2">
                 {points.map((point) => (
@@ -298,6 +305,10 @@ export function ProfileForm({
                       {point.address}, {point.postal_code} {point.city}
                     </span>
                     {point.opening_hours && <span className="text-encre-douce">{point.opening_hours}</span>}
+                    <span className="text-encre-douce">
+                      {KIND_LABEL[point.kind ?? "other"]}
+                      {point.has_fridge ? " · frigo sur place" : " · sans frigo : retrait pendant le créneau"}
+                    </span>
                   </label>
                 ))}
               </div>

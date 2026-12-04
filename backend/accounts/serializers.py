@@ -30,8 +30,8 @@ class CollectionPointSerializer(serializers.ModelSerializer):
     class Meta:
         model = CollectionPoint
         fields = [
-            "id", "name", "address", "postal_code", "city", "latitude", "longitude",
-            "opening_hours", "instructions",
+            "id", "name", "kind", "address", "postal_code", "city", "latitude", "longitude",
+            "opening_hours", "instructions", "has_fridge",
         ]
 
 
@@ -84,12 +84,13 @@ class StudentProfileSerializer(serializers.ModelSerializer):
         queryset=CollectionPoint.objects.filter(is_active=True), allow_null=True, required=False
     )
     budget_per_meal = serializers.DecimalField(max_digits=6, decimal_places=2, read_only=True)
+    meals_per_week = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = StudentProfile
         fields = [
             "first_name", "last_name", "school", "phone", "diet", "allergens", "liked_tags",
-            "weekly_budget", "meals_per_week", "budget_per_meal", "delivery_mode", "collection_point",
+            "weekly_budget", "dishes_per_week", "meals_per_week", "budget_per_meal", "delivery_mode", "collection_point",
             "address_line", "postal_code", "city", "latitude", "longitude", "onboarding_completed",
         ]
         read_only_fields = ["onboarding_completed"]
@@ -102,7 +103,7 @@ class StudentProfileSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         mode = self._current(attrs, "delivery_mode") or DeliveryMode.PICKUP
         if mode == DeliveryMode.PICKUP and not self._current(attrs, "collection_point"):
-            raise serializers.ValidationError({"collection_point": "Choisissez un point de collecte."})
+            raise serializers.ValidationError({"collection_point": "Choisissez un point relais."})
         if mode == DeliveryMode.HOME:
             missing = {
                 name: "Champ obligatoire pour la livraison à domicile."

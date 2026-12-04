@@ -21,24 +21,49 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/form";
 import { EmptyState, PageLoader } from "@/components/ui/misc";
-import { deadline, euros, longDay, shortDay, timeLeft, toNumber } from "@/lib/format";
+import { deadline, euros, longDay, plural, shortDay, timeLeft, toNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const MAX_PORTIONS = 14;
-type Cart = Record<number, number>;
+/** A student orders whole dishes of 5 portions, 2 at most a week. */
+const MAX_DISHES = 2;
+const PORTIONS_PER_DISH = 5;
+/** One dish in the cabas and the slot at which it is picked up (1 or 2). */
+type Pick = { itemId: number; slot: number };
+type Cart = Pick[];
 type Delivery = { mode: "pickup" | "home"; pointId: number | null };
+type Line = { item: WeekItem; quantity: number; slot: number };
 
 const draftKey = (menuId: number) => `cabas.draft.${menuId}`;
 
-function cartFromOrder(week: Week): Cart {
-  const cart: Cart = {};
-  for (const line of week.my_order?.lines ?? []) cart[line.menu_item_id] = line.quantity;
-  return cart;
+function cartFromLines(lines: { menu_item_id: number; quantity: number; slot?: number }[]): Cart {
+  return lines.flatMap((line) =>
+    Array.from({ length: line.quantity }, () => ({ itemId: line.menu_item_id, slot: line.slot ?? 1 })),
+  );
+}
+
+function cartKey(cart: Cart) {
+  return cart
+    .map((pick) => `${pick.itemId}:${pick.slot}`)
+    .sort()
+    .join(",");
 }
 
 function sameCart(a: Cart, b: Cart) {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  return [...keys].every((key) => (a[Number(key)] ?? 0) === (b[Number(key)] ?? 0));
+  return cartKey(a) === cartKey(b);
+}
+
+/** Groups the picks into order lines: one line per dish and slot. */
+function linesOf(cart: Cart, byId: Map<number, WeekItem>): Line[] {
+  const lines = new Map<string, Line>();
+  for (const pick of cart) {
+    const item = byId.get(pick.itemId);
+    if (!item) continue;
+    const key = `${pick.itemId}:${pick.slot}`;
+    const line = lines.get(key);
+    if (line) line.quantity += 1;
+    else lines.set(key, { item, quantity: 1, slot: pick.slot });
+  }
+  return [...lines.values()].sort((a, b) => a.slot - b.slot);
 }
 
 export default function WeekPage() {
@@ -76,12 +101,14 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
   const cancelOrder = useCancelOrder();
   const readOnly = !menu.is_open;
 
-  const savedCart = useMemo(() => cartFromOrder(week), [week]);
+  const slots = menu.slots;
+  const savedCart = useMemo(() => cartFromLines(week.my_order?.lines ?? []), [week]);
   const [cart, setCart] = useState<Cart>(() => {
     if (readOnly) return savedCart;
     try {
       const draft = sessionStorage.getItem(draftKey(menu.id));
-      if (draft) return JSON.parse(draft) as Cart;
+      const parsed = draft ? (JSON.parse(draft) as unknown) : null;
+      if (Array.isArray(parsed)) return parsed as Cart;
     } catch {
       /* no draft */
     }
@@ -104,43 +131,57 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
   const compatible = items.filter((item) => item.compatible);
   const excluded = items.filter((item) => !item.compatible);
 
-  const lines = Object.entries(cart)
-    .map(([id, quantity]) => ({ item: byId.get(Number(id)), quantity }))
-    .filter((line): line is { item: WeekItem; quantity: number } => Boolean(line.item) && line.quantity > 0);
-  const portions = lines.reduce((sum, line) => sum + line.quantity, 0);
+  const lines = linesOf(cart, byId);
+  const dishes = cart.length;
+  const portions = dishes * PORTIONS_PER_DISH;
   const fee = delivery.mode === "home" && menu.home_delivery_enabled ? toNumber(menu.home_delivery_fee) : 0;
   const total = lines.reduce((sum, line) => sum + line.quantity * toNumber(line.item.unit_price), 0) + fee;
   const dirty = !sameCart(cart, savedCart) || (order !== null && (order.delivery_mode !== delivery.mode ||
     (delivery.mode === "pickup" && order.collection_point?.id !== delivery.pointId)));
+  const countOf = (itemId: number) => cart.filter((pick) => pick.itemId === itemId).length;
 
   function setQuantity(item: WeekItem, quantity: number) {
     setCart((current) => {
-      const others = Object.entries(current).reduce(
-        (sum, [id, qty]) => (Number(id) === item.menu_item_id ? sum : sum + qty),
-        0,
-      );
-      const capped = Math.max(0, Math.min(quantity, MAX_PORTIONS - others, item.remaining ?? MAX_PORTIONS));
-      return { ...current, [item.menu_item_id]: capped };
+      const mine = current.filter((pick) => pick.itemId === item.menu_item_id);
+      const others = current.length - mine.length;
+      const wanted = Math.max(0, Math.min(quantity, MAX_DISHES - others, item.remaining ?? MAX_DISHES));
+      if (wanted < mine.length) {
+        // Remove the last picks of this dish.
+        let toRemove = mine.length - wanted;
+        return [...current].reverse().filter((pick) => !(pick.itemId === item.menu_item_id && toRemove-- > 0)).reverse();
+      }
+      const added: Cart = [];
+      for (let n = mine.length; n < wanted; n++) {
+        // A dish keeps 3 days: the 2nd dish goes to the 2nd slot when there is one.
+        const used = new Set([...current, ...added].map((pick) => pick.slot));
+        const free = slots.find((slot) => !used.has(slot.number))?.number ?? 1;
+        added.push({ itemId: item.menu_item_id, slot: free });
+      }
+      return [...current, ...added];
     });
   }
 
+  function setSlot(index: number, slot: number) {
+    setCart((current) => current.map((pick, i) => (i === index ? { ...pick, slot } : pick)));
+  }
+
   function composeWeek() {
-    const next: Cart = {};
-    for (const line of week.suggested_basket) next[line.menu_item_id] = line.quantity;
-    setCart(next);
+    setCart(cartFromLines(week.suggested_basket));
     const count = week.suggested_basket.reduce((sum, line) => sum + line.quantity, 0);
     const cost = week.suggested_basket.reduce(
       (sum, line) => sum + line.quantity * toNumber(byId.get(line.menu_item_id)?.unit_price),
       0,
     );
-    toast.success(`Semaine composée : ${count} repas pour ${euros(cost)}. Ajustez à votre goût.`);
+    toast.success(
+      `Semaine composée : ${count} plat${count > 1 ? "s" : ""} (${count * PORTIONS_PER_DISH} repas) pour ${euros(cost)}. Ajustez à votre goût.`,
+    );
   }
 
   function submit() {
     placeOrder.mutate(
       {
         menu_id: menu.id,
-        lines: lines.map((line) => ({ menu_item_id: line.item.menu_item_id, quantity: line.quantity })),
+        lines: lines.map((line) => ({ menu_item_id: line.item.menu_item_id, quantity: line.quantity, slot: line.slot })),
         delivery_mode: delivery.mode,
         collection_point_id: delivery.mode === "pickup" ? delivery.pointId : null,
       },
@@ -159,7 +200,7 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
     if (!order || !window.confirm("Annuler votre commande de la semaine ?")) return;
     cancelOrder.mutate(order.id, {
       onSuccess: () => {
-        setCart({});
+        setCart([]);
         toast.success("Commande annulée.");
       },
       onError: (error) => toast.error(error instanceof ApiError ? error.message : "L'annulation n'a pas abouti."),
@@ -169,13 +210,19 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
   const panelProps = {
     week,
     profile,
-    lines,
+    cart,
+    byId,
+    onSlotChange: setSlot,
+    dishes,
     portions,
     fee,
     total,
     delivery,
     onDeliveryChange: setDelivery,
-    points: options.data?.collection_points ?? [],
+    // Only the points relais where the caterer delivers this week.
+    points: (options.data?.collection_points ?? []).filter(
+      (point) => menu.collection_point_ids.length === 0 || menu.collection_point_ids.includes(point.id),
+    ),
     dirty,
     submitting: placeOrder.isPending,
     onSubmit: submit,
@@ -188,18 +235,34 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
       <div className="min-w-0">
         <header className="flex flex-col gap-4">
           <h1 className="display text-[2.75rem] sm:text-[4rem]">Semaine du {shortDay(menu.week_start)}</h1>
-          {menu.is_open ? (
+          {menu.status === "cancelled" ? (
+            <p className="max-w-[40rem] rounded-label border border-piment bg-papier px-4 py-3">
+              Menu annulé : moins de {menu.min_dishes ?? 4} plats ont été commandés cette semaine, le traiteur ne cuisine
+              pas. Aucune commande n'est due. Le prochain menu arrive bientôt.
+            </p>
+          ) : menu.is_open ? (
             <p className="max-w-[40rem] text-lg">
               Commandez avant le <strong>{deadline(menu.order_deadline)}</strong>{" "}
-              <span className="text-encre-douce">({timeLeft(menu.order_deadline)})</span>. Remise le{" "}
-              {longDay(menu.delivery_date)}, {menu.delivery_window}.
+              <span className="text-encre-douce">({timeLeft(menu.order_deadline)})</span>. Retrait{" "}
+              {slots.map((slot, index) => (
+                <span key={slot.number}>
+                  {index > 0 && " ou "}le {longDay(slot.date)}, {slot.window}
+                </span>
+              ))}
+              .
             </p>
           ) : (
             <p className="max-w-[40rem] rounded-label border border-ligne-forte bg-papier px-4 py-3">
-              Les commandes de cette semaine sont fermées. Remise le {longDay(menu.delivery_date)},{" "}
-              {menu.delivery_window}. Le prochain menu arrive bientôt.
+              Les commandes de cette semaine sont fermées. Retrait{" "}
+              {slots.map((slot, index) => (
+                <span key={slot.number}>
+                  {index > 0 && " et "}le {longDay(slot.date)}, {slot.window}
+                </span>
+              ))}
+              . Le prochain menu arrive bientôt.
             </p>
           )}
+          {menu.status !== "cancelled" && <ThresholdMeter ordered={menu.dishes_ordered} min={menu.min_dishes ?? 4} />}
           {menu.notes && <p className="text-encre-douce">{menu.notes}</p>}
           {!readOnly && (
             <div className="flex flex-wrap items-center gap-3">
@@ -207,16 +270,17 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
                 <Sparkles aria-hidden />
                 Composer ma semaine
               </Button>
-              {portions > 0 && (
-                <Button variant="ghost" onClick={() => setCart({})}>
+              {dishes > 0 && (
+                <Button variant="ghost" onClick={() => setCart([])}>
                   Vider le cabas
                 </Button>
               )}
             </div>
           )}
           <p className="text-sm text-encre-douce">
-            Plats cuisinés par {menu.provider_name}, classés selon vos goûts, vos notes et ce que commandent les
-            autres étudiants.
+            {plural(items.length, "plat")} au choix cette semaine, cuisinés par {menu.provider_name} et classés selon
+            vos goûts. Chaque plat contient {PORTIONS_PER_DISH} portions : choisissez-en 1 ou 2 ({PORTIONS_PER_DISH} ou{" "}
+            {MAX_DISHES * PORTIONS_PER_DISH} repas).
           </p>
         </header>
 
@@ -225,9 +289,9 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
             <DishLabel
               key={item.menu_item_id}
               item={item}
-              quantity={cart[item.menu_item_id] ?? 0}
+              quantity={countOf(item.menu_item_id)}
               onChange={(quantity) => setQuantity(item, quantity)}
-              max={Math.min(MAX_PORTIONS - portions + (cart[item.menu_item_id] ?? 0), item.remaining ?? MAX_PORTIONS)}
+              max={Math.min(MAX_DISHES - dishes + countOf(item.menu_item_id), item.remaining ?? MAX_DISHES)}
               readOnly={readOnly}
             />
           ))}
@@ -264,7 +328,7 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
               <span className="flex items-center gap-2">
                 <ShoppingBag className="size-5" aria-hidden />
                 <span className="condensed text-lg font-bold">
-                  {portions} repas sur {week.budget.meals_per_week}
+                  {plural(dishes, "plat")} · {portions} repas sur {week.budget.meals_per_week}
                 </span>
               </span>
               <span className="tabular font-bold">{euros(total)}</span>
@@ -282,10 +346,51 @@ function WeekView({ week, profile }: { week: Week; profile: Profile }) {
   );
 }
 
+function ThresholdMeter({ ordered, min }: { ordered: number; min: number }) {
+  const reached = ordered >= min;
+  return (
+    <div className="flex max-w-[40rem] flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="font-semibold">
+          {reached ? (
+            <>
+              <span className="tabular">{ordered}</span> plats commandés cette semaine (minimum {min})
+            </>
+          ) : (
+            <>
+              <span className="tabular">
+                {ordered} / {min}
+              </span>{" "}
+              plats commandés cette semaine
+            </>
+          )}
+        </span>
+        <span className={reached ? "text-basilic-fonce" : "text-encre-douce"}>
+          {reached ? "Le traiteur cuisine" : `Encore ${min - ordered} pour que le traiteur cuisine`}
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-ligne" aria-hidden>
+        <div
+          className={cn("h-full rounded-full", reached ? "bg-basilic" : "bg-curcuma")}
+          style={{ width: `${Math.min(ordered / Math.max(min, 1), 1) * 100}%` }}
+        />
+      </div>
+      {!reached && (
+        <p className="text-xs text-encre-douce">
+          En dessous de {min} plats à la date limite, le menu est annulé et personne ne paie.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function CabasPanel({
   week,
   profile,
-  lines,
+  cart,
+  byId,
+  onSlotChange,
+  dishes,
   portions,
   fee,
   total,
@@ -301,7 +406,10 @@ function CabasPanel({
 }: {
   week: Week;
   profile: Profile;
-  lines: { item: WeekItem; quantity: number }[];
+  cart: Cart;
+  byId: Map<number, WeekItem>;
+  onSlotChange: (index: number, slot: number) => void;
+  dishes: number;
   portions: number;
   fee: number;
   total: number;
@@ -320,7 +428,8 @@ function CabasPanel({
   const order = week.my_order;
   const open = menu.is_open;
   const homeAddress = [profile.address_line, `${profile.postal_code} ${profile.city}`.trim()].filter(Boolean).join(", ");
-  const canSubmit = open && portions > 0 && (delivery.mode === "home" ? Boolean(homeAddress) : delivery.pointId !== null);
+  const canSubmit = open && dishes > 0 && (delivery.mode === "home" ? Boolean(homeAddress) : delivery.pointId !== null);
+  const slots = menu.slots;
 
   return (
     <div className={cn("flex flex-col gap-5", !bare && "rounded-panel border border-ligne-forte bg-papier p-5")}>
@@ -348,16 +457,41 @@ function CabasPanel({
         budget={toNumber(week.budget.weekly_budget)}
       />
 
-      {lines.length > 0 ? (
-        <ul className="flex flex-col gap-1.5 border-t border-dashed border-ligne-forte pt-4 text-sm">
-          {lines.map(({ item, quantity }) => (
-            <li key={item.menu_item_id} className="flex justify-between gap-3">
-              <span>
-                <span className="tabular font-bold">{quantity} ×</span> {item.dish.name}
-              </span>
-              <span className="tabular shrink-0">{euros(quantity * toNumber(item.unit_price))}</span>
-            </li>
-          ))}
+      {cart.length > 0 ? (
+        <ul className="flex flex-col gap-3 border-t border-dashed border-ligne-forte pt-4 text-sm">
+          {cart.map((pick, index) => {
+            const item = byId.get(pick.itemId);
+            if (!item) return null;
+            return (
+              <li key={`${pick.itemId}-${index}`} className="flex flex-col gap-1.5">
+                <span className="flex justify-between gap-3">
+                  <span>
+                    <span className="font-bold">1 plat</span> {item.dish.name}{" "}
+                    <span className="text-encre-douce">({PORTIONS_PER_DISH} portions)</span>
+                  </span>
+                  <span className="tabular shrink-0">{euros(item.unit_price)}</span>
+                </span>
+                {slots.length > 1 ? (
+                  <Select
+                    aria-label={`Créneau de retrait de ${item.dish.name}`}
+                    value={pick.slot}
+                    disabled={!open}
+                    onChange={(event) => onSlotChange(index, Number(event.target.value))}
+                  >
+                    {slots.map((slot) => (
+                      <option key={slot.number} value={slot.number}>
+                        Retrait {shortDay(slot.date)}, {slot.window}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <span className="text-encre-douce">
+                    Retrait le {longDay(slots[0].date)}, {slots[0].window}
+                  </span>
+                )}
+              </li>
+            );
+          })}
           {fee > 0 && (
             <li className="flex justify-between gap-3 text-encre-douce">
               <span>Livraison à domicile</span>
@@ -372,7 +506,7 @@ function CabasPanel({
       )}
 
       <fieldset className="flex flex-col gap-2 border-t border-dashed border-ligne-forte pt-4" disabled={!open}>
-        <legend className="mb-2 text-sm font-semibold">Remise</legend>
+        <legend className="mb-2 text-sm font-semibold">Point relais</legend>
         <label className="flex items-center gap-2 text-sm">
           <input
             type="radio"
@@ -381,18 +515,19 @@ function CabasPanel({
             checked={delivery.mode === "pickup"}
             onChange={() => onDeliveryChange({ ...delivery, mode: "pickup" })}
           />
-          Point de collecte (gratuit)
+          Point relais (gratuit)
         </label>
         {delivery.mode === "pickup" && (
           <Select
-            aria-label="Point de collecte"
+            aria-label="Point relais"
             value={delivery.pointId ?? ""}
             onChange={(event) => onDeliveryChange({ ...delivery, pointId: Number(event.target.value) || null })}
           >
-            <option value="">Choisir un point</option>
+            <option value="">Choisir un point relais</option>
             {points.map((point) => (
               <option key={point.id} value={point.id}>
                 {point.name}
+                {point.has_fridge ? "" : " (sans frigo : retrait pendant le créneau)"}
               </option>
             ))}
           </Select>

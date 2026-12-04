@@ -12,8 +12,10 @@ from rest_framework.exceptions import ValidationError
 from accounts.models import get_profile
 from catalogue.models import diet_allows
 
+from catalogue.models import PORTIONS_PER_DISH
+
 from .models import (
-    MAX_PORTIONS_PER_ORDER,
+    MAX_DISHES_PER_WEEK,
     CollectionPoint,
     DeliveryMode,
     MenuItem,
@@ -36,19 +38,31 @@ def place_order(
 ) -> tuple[Order, bool]:
     """Create the order of the week, or replace it if the student already ordered.
 
+    Each line: {"menu_item_id", "quantity" (dishes of 5 portions), "slot" (1 or 2, default 1)}.
     Returns (order, created). Raises ValidationError with a message for the student.
     """
     if not menu.is_open:
         raise ValidationError("Les commandes sont fermées pour cette semaine.")
 
-    wanted: dict[int, int] = defaultdict(int)
+    slots = {slot["number"] for slot in menu.slots}
+    wanted_by_slot: dict[tuple[int, int], int] = defaultdict(int)
     for line in lines:
-        if int(line["quantity"]) > 0:
-            wanted[int(line["menu_item_id"])] += int(line["quantity"])
-    if not wanted:
+        quantity, slot = int(line["quantity"]), int(line.get("slot") or 1)
+        if quantity <= 0:
+            continue
+        if slot not in slots:
+            raise ValidationError("Ce créneau de retrait n'existe pas cette semaine.")
+        wanted_by_slot[(int(line["menu_item_id"]), slot)] += quantity
+    if not wanted_by_slot:
         raise ValidationError("Choisissez au moins un plat.")
-    if sum(wanted.values()) > MAX_PORTIONS_PER_ORDER:
-        raise ValidationError(f"{MAX_PORTIONS_PER_ORDER} portions au maximum par semaine.")
+    if sum(wanted_by_slot.values()) > MAX_DISHES_PER_WEEK:
+        raise ValidationError(
+            f"{MAX_DISHES_PER_WEEK} plats au maximum par semaine "
+            f"({MAX_DISHES_PER_WEEK * PORTIONS_PER_DISH} repas)."
+        )
+    wanted: dict[int, int] = defaultdict(int)  # dishes per menu item, all slots together
+    for (item_id, _slot), quantity in wanted_by_slot.items():
+        wanted[item_id] += quantity
 
     items = {
         item.id: item
@@ -79,13 +93,16 @@ def place_order(
             raise ValidationError(
                 f"« {dish} » contient un allergène que vous avez déclaré : {', '.join(declared)}."
             )
-        remaining = item.remaining_portions(exclude_order=existing)
+        remaining = item.remaining_dishes(exclude_order=existing)
         if remaining is not None and quantity > remaining:
-            raise ValidationError(f"Il ne reste que {remaining} portion(s) de « {dish} ».")
+            raise ValidationError(f"Il ne reste que {remaining} plat(s) de « {dish} ».")
 
     if delivery_mode == DeliveryMode.PICKUP:
         if collection_point is None or not collection_point.is_active:
-            raise ValidationError("Choisissez un point de collecte.")
+            raise ValidationError("Choisissez un point relais.")
+        served = {point.id for point in menu.collection_points.all()}
+        if served and collection_point.id not in served:
+            raise ValidationError(f"Le traiteur ne livre pas « {collection_point} » cette semaine.")
         address, fee = "", Decimal("0")
     elif delivery_mode == DeliveryMode.HOME:
         if not menu.home_delivery_enabled:
@@ -107,7 +124,7 @@ def place_order(
     order.save()
 
     OrderLine.objects.filter(order=order).delete()
-    for item_id, quantity in wanted.items():
+    for (item_id, slot), quantity in sorted(wanted_by_slot.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         item = items[item_id]
         OrderLine.objects.create(
             order=order,
@@ -116,9 +133,27 @@ def place_order(
             dish_name=item.dish.name,
             unit_price=item.unit_price,
             quantity=quantity,
+            slot=slot,
         )
     order.recompute_total()
     return order, created
+
+
+@transaction.atomic
+def close_menu(menu: WeeklyMenu) -> str:
+    """At the deadline: send the orders to the caterer if the threshold is reached, else cancel.
+
+    Returns the new status of the menu ("sent" or "cancelled").
+    """
+    dishes = menu.dishes_ordered()
+    if dishes >= menu.min_dishes:
+        menu.status = WeeklyMenu.Status.SENT
+        menu.save(update_fields=["status", "updated_at"])
+        return menu.status
+    menu.status = WeeklyMenu.Status.CANCELLED
+    menu.save(update_fields=["status", "updated_at"])
+    Order.objects.filter(menu=menu, status=Order.Status.CONFIRMED).update(status=Order.Status.CANCELLED)
+    return menu.status
 
 
 def cancel_order(order: Order) -> Order:
@@ -137,8 +172,8 @@ HOME_LABEL = "Livraison à domicile"
 
 
 def production_summary(menu: WeeklyMenu) -> dict:
-    """Everything the provider needs: portions per dish, split by collection point,
-    and the distribution list (who receives what, where)."""
+    """Everything the caterer needs: dishes (of 5 portions) per dish, split by point relais
+    and by pickup slot, and the distribution list (who receives what, where, when)."""
     orders = list(
         Order.objects.filter(menu=menu, status=Order.Status.CONFIRMED)
         .select_related("student", "student__student_profile", "collection_point")
@@ -154,7 +189,10 @@ def production_summary(menu: WeeklyMenu) -> dict:
             "dish_id": item.dish_id,
             "dish_name": item.dish.name,
             "unit_price": item.unit_price,
+            "total_dishes": 0,
             "total_portions": 0,
+            "slot_1": 0,
+            "slot_2": 0,
             "by_point": {p.id: 0 for p in point_list},
             "home": 0,
         }
@@ -169,17 +207,22 @@ def production_summary(menu: WeeklyMenu) -> dict:
                     "dish_id": line.dish_id,
                     "dish_name": line.dish_name,
                     "unit_price": line.unit_price,
+                    "total_dishes": 0,
                     "total_portions": 0,
+                    "slot_1": 0,
+                    "slot_2": 0,
                     "by_point": {p.id: 0 for p in point_list},
                     "home": 0,
                 },
             )
-            row["total_portions"] += line.quantity
+            row["total_dishes"] += line.quantity
+            row["total_portions"] += line.portions
+            row[f"slot_{line.slot}"] += line.quantity
             if order.collection_point_id:
                 row["by_point"][order.collection_point_id] += line.quantity
             else:
                 row["home"] += line.quantity
-            content.append(f"{line.quantity} × {line.dish_name}")
+            content.append(f"{line.quantity} × {line.dish_name} (créneau {line.slot})")
         profile = getattr(order.student, "student_profile", None)
         groups[order.collection_point_id].append(
             {
@@ -189,13 +232,14 @@ def production_summary(menu: WeeklyMenu) -> dict:
                 "phone": profile.phone if profile else "",
                 "address": order.delivery_address,
                 "content": ", ".join(content),
-                "portions": sum(line.quantity for line in order.lines.all()),
+                "dishes": order.dishes,
+                "portions": order.portions,
                 "total": order.total,
                 "payment_status": order.get_payment_status_display(),
             }
         )
 
-    dish_rows = sorted(dishes.values(), key=lambda d: (-d["total_portions"], d["dish_name"]))
+    dish_rows = sorted(dishes.values(), key=lambda d: (-d["total_dishes"], d["dish_name"]))
     for row in dish_rows:
         row["by_point_list"] = [row["by_point"][p.id] for p in point_list]
     return {
@@ -206,15 +250,20 @@ def production_summary(menu: WeeklyMenu) -> dict:
                 "name": p.name,
                 "address": p.full_address,
                 "orders": len(groups.get(p.id, [])),
+                "dishes": sum(o["dishes"] for o in groups.get(p.id, [])),
                 "portions": sum(o["portions"] for o in groups.get(p.id, [])),
             }
             for p in point_list
         ],
         "dishes": dish_rows,
         "home_orders": len(groups.get(None, [])),
+        "home_dishes": sum(o["dishes"] for o in groups.get(None, [])),
         "home_portions": sum(o["portions"] for o in groups.get(None, [])),
         "orders_count": len(orders),
+        "dishes_total": sum(d["total_dishes"] for d in dish_rows),
         "portions_total": sum(d["total_portions"] for d in dish_rows),
+        "min_dishes": menu.min_dishes,
+        "threshold_reached": sum(d["total_dishes"] for d in dish_rows) >= menu.min_dishes,
         "revenue_total": sum((o.total for o in orders), Decimal("0")),
         "distribution": [
             {"group": p.name, "orders": groups[p.id]} for p in point_list if groups.get(p.id)
@@ -233,28 +282,29 @@ def _csv_response_text(rows: list[list]) -> str:
 
 def production_csv(summary: dict) -> str:
     point_names = [p["name"] for p in summary["points"]]
-    rows = [["Plat", "Prix unitaire (€)", "Total portions", *point_names, HOME_LABEL]]
+    rows = [["Plat", "Prix du plat (€)", "Plats", "Portions", "Créneau 1", "Créneau 2", *point_names, HOME_LABEL]]
     for d in summary["dishes"]:
-        if d["total_portions"]:
+        if d["total_dishes"]:
             rows.append(
-                [d["dish_name"], str(d["unit_price"]).replace(".", ","), d["total_portions"],
-                 *d["by_point_list"], d["home"]]
+                [d["dish_name"], str(d["unit_price"]).replace(".", ","), d["total_dishes"], d["total_portions"],
+                 d["slot_1"], d["slot_2"], *d["by_point_list"], d["home"]]
             )
-    rows.append(["TOTAL", "", summary["portions_total"], *[p["portions"] for p in summary["points"]],
-                 summary["home_portions"]])
+    rows.append(["TOTAL", "", summary["dishes_total"], summary["portions_total"],
+                 sum(d["slot_1"] for d in summary["dishes"]), sum(d["slot_2"] for d in summary["dishes"]),
+                 *[p["dishes"] for p in summary["points"]], summary["home_dishes"]])
     return _csv_response_text(rows)
 
 
 def distribution_csv(summary: dict, include_email: bool = False) -> str:
     """Who receives what, where. The e-mail is only exported for the team, not for the provider."""
-    header = ["Remise", "Commande", "Étudiant", "Téléphone", "Adresse", "Plats", "Portions", "Total (€)", "Paiement"]
+    header = ["Remise", "Commande", "Étudiant", "Téléphone", "Adresse", "Plats", "Nombre de plats", "Total (€)", "Paiement"]
     if include_email:
         header.insert(3, "E-mail")
     rows = [header]
     for group in summary["distribution"]:
         for o in group["orders"]:
             row = [group["group"], o["order_id"], o["student"], o["phone"], o["address"], o["content"],
-                   o["portions"], str(o["total"]).replace(".", ","), o["payment_status"]]
+                   o["dishes"], str(o["total"]).replace(".", ","), o["payment_status"]]
             if include_email:
                 row.insert(3, o["email"])
             rows.append(row)

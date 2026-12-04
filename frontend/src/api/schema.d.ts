@@ -306,15 +306,28 @@ export interface components {
         };
         BasketLine: {
             menu_item_id: number;
+            /** @description Plats de 5 portions. */
             quantity: number;
+            /**
+             * @description Créneau de retrait (1 ou 2).
+             * @default 1
+             */
+            slot: number;
         };
         BasketLineRequest: {
             menu_item_id: number;
+            /** @description Plats de 5 portions. */
             quantity: number;
+            /**
+             * @description Créneau de retrait (1 ou 2).
+             * @default 1
+             */
+            slot: number;
         };
         Budget: {
             /** Format: decimal */
             weekly_budget: string;
+            dishes_per_week: number;
             meals_per_week: number;
             /** Format: decimal */
             budget_per_meal: string;
@@ -336,6 +349,8 @@ export interface components {
             readonly id: number;
             /** Nom */
             name: string;
+            /** Type de lieu */
+            kind?: components["schemas"]["CollectionPointKindEnum"];
             /** Adresse */
             address: string;
             /** Code postal */
@@ -350,12 +365,25 @@ export interface components {
             opening_hours?: string;
             /** Consignes de retrait */
             instructions?: string;
+            /**
+             * Réfrigérateur sur place
+             * @description Sans frigo, les plats doivent être retirés pendant le créneau (chaîne du froid).
+             */
+            has_fridge?: boolean;
         };
+        /**
+         * @description * `crous` - Résidence Crous
+         *     * `student_house` - Maison étudiante
+         *     * `school` - École ou université partenaire
+         *     * `other` - Autre
+         * @enum {string}
+         */
+        CollectionPointKindEnum: "crous" | "student_house" | "school" | "other";
         CsrfResponse: {
             detail: string;
         };
         /**
-         * @description * `pickup` - Point de collecte
+         * @description * `pickup` - Point relais
          *     * `home` - Livraison à domicile
          * @enum {string}
          */
@@ -377,10 +405,14 @@ export interface components {
             readonly image_url: string | null;
             readonly provider_name: string;
             /**
-             * Prix étudiant (€)
+             * Prix du plat de 5 portions (€)
              * Format: decimal
+             * @description Prix payé par l'étudiant pour 5 repas. Reprenez ou arrondissez le prix calculé ci-dessous.
              */
             price: string;
+            /** Format: decimal */
+            readonly price_per_meal: string;
+            readonly price_breakdown: components["schemas"]["PriceBreakdown"] | null;
             /**
              * Portion (g)
              * Format: int64
@@ -429,6 +461,7 @@ export interface components {
             phone: string;
             address: string;
             content: string;
+            dishes: number;
             portions: number;
         };
         Issue: {
@@ -468,14 +501,6 @@ export interface components {
          * @enum {string}
          */
         IssueStatusEnum: "open" | "resolved";
-        /**
-         * @description * `base` - Base / féculent
-         *     * `protein` - Protéine
-         *     * `cuisine` - Cuisine
-         *     * `style` - Style
-         * @enum {string}
-         */
-        KindEnum: "base" | "protein" | "cuisine" | "style";
         Me: {
             readonly id: number;
             /**
@@ -512,13 +537,36 @@ export interface components {
              */
             order_deadline: string;
             /**
-             * Date de livraison / retrait
+             * Créneau 1 : date de retrait
              * Format: date
+             * @description Un plat se garde 3 jours : premier retrait en début de semaine.
              */
             delivery_date: string;
-            /** Créneau */
+            /** Créneau 1 : horaires */
             delivery_window?: string;
-            /** Livraison à domicile possible */
+            /**
+             * Créneau 2 : date de retrait
+             * Format: date
+             * @description Deuxième retrait 3 jours plus tard, pour le 2ᵉ plat. Vide = un seul créneau.
+             */
+            second_delivery_date?: string | null;
+            /** Créneau 2 : horaires */
+            second_delivery_window?: string;
+            readonly slots: components["schemas"]["Slot"][];
+            /** @description Points relais livrés cette semaine. */
+            readonly collection_point_ids: number[];
+            /**
+             * Seuil (plats minimum)
+             * Format: int64
+             * @description En dessous, le menu est annulé à la date limite (commande close_menus).
+             */
+            min_dishes?: number;
+            /** @description Plats commandés par tous les étudiants. */
+            readonly dishes_ordered: number;
+            /**
+             * Livraison à domicile possible
+             * @description Option payante, désactivée pour le lancement.
+             */
             home_delivery_enabled?: boolean;
             /**
              * Frais de livraison à domicile (€)
@@ -535,10 +583,11 @@ export interface components {
          * @description * `draft` - Brouillon
          *     * `published` - Publié (commandes ouvertes)
          *     * `sent` - Envoyé au prestataire
+         *     * `cancelled` - Annulé (seuil non atteint)
          *     * `archived` - Archivé
          * @enum {string}
          */
-        MenuStatusEnum: "draft" | "published" | "sent" | "archived";
+        MenuStatusEnum: "draft" | "published" | "sent" | "cancelled" | "archived";
         Options: {
             diets: components["schemas"]["Choice"][];
             delivery_modes: components["schemas"]["Choice"][];
@@ -568,6 +617,7 @@ export interface components {
              * Format: decimal
              */
             total?: string;
+            readonly dishes: number;
             readonly portions: number;
             /** Paiement */
             payment_status?: components["schemas"]["PaymentStatusEnum"];
@@ -596,8 +646,11 @@ export interface components {
             readonly dish_name: string;
             /** Format: decimal */
             readonly unit_price: string;
-            /** Portions */
+            /** Plats (de 5 portions) */
             quantity: number;
+            /** Créneau de retrait */
+            slot?: components["schemas"]["SlotEnum"];
+            readonly portions: number;
             /** Format: decimal */
             readonly line_total: string;
         };
@@ -650,8 +703,11 @@ export interface components {
              * Format: decimal
              */
             weekly_budget?: string;
-            /** Repas Cabas par semaine */
-            meals_per_week?: number;
+            /**
+             * Plats Cabas par semaine
+             * @description 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+             */
+            dishes_per_week?: number;
             delivery_mode?: components["schemas"]["DeliveryModeEnum"];
             collection_point?: number | null;
             /** Adresse */
@@ -672,14 +728,31 @@ export interface components {
          * @enum {string}
          */
         PaymentStatusEnum: "pending" | "paid" | "refunded";
+        /** @description Cost of one portion, computed from the recipe and the price scale. */
+        PriceBreakdown: {
+            /** Format: decimal */
+            ingredients: string | null;
+            /** Format: decimal */
+            labour: string | null;
+            /** Format: decimal */
+            box: string | null;
+            /** Format: decimal */
+            charges: string | null;
+            /** Format: decimal */
+            computed_price: string | null;
+        };
         Production: {
             menu: components["schemas"]["Menu"];
             points: components["schemas"]["ProductionPoint"][];
             dishes: components["schemas"]["ProductionDish"][];
             home_orders: number;
+            home_dishes: number;
             home_portions: number;
             orders_count: number;
+            dishes_total: number;
             portions_total: number;
+            min_dishes: number;
+            threshold_reached: boolean;
             distribution: components["schemas"]["DistributionGroup"][];
         };
         ProductionDish: {
@@ -687,7 +760,12 @@ export interface components {
             dish_name: string;
             /** Format: decimal */
             unit_price: string;
+            total_dishes: number;
             total_portions: number;
+            /** @description Plats à livrer au créneau 1. */
+            slot_1: number;
+            /** @description Plats à livrer au créneau 2. */
+            slot_2: number;
             by_point_list: number[];
             home: number;
         };
@@ -696,6 +774,7 @@ export interface components {
             name: string;
             address: string;
             orders: number;
+            dishes: number;
             portions: number;
         };
         ProviderBrief: {
@@ -722,13 +801,36 @@ export interface components {
              */
             order_deadline: string;
             /**
-             * Date de livraison / retrait
+             * Créneau 1 : date de retrait
              * Format: date
+             * @description Un plat se garde 3 jours : premier retrait en début de semaine.
              */
             delivery_date: string;
-            /** Créneau */
+            /** Créneau 1 : horaires */
             delivery_window?: string;
-            /** Livraison à domicile possible */
+            /**
+             * Créneau 2 : date de retrait
+             * Format: date
+             * @description Deuxième retrait 3 jours plus tard, pour le 2ᵉ plat. Vide = un seul créneau.
+             */
+            second_delivery_date?: string | null;
+            /** Créneau 2 : horaires */
+            second_delivery_window?: string;
+            readonly slots: components["schemas"]["Slot"][];
+            /** @description Points relais livrés cette semaine. */
+            readonly collection_point_ids: number[];
+            /**
+             * Seuil (plats minimum)
+             * Format: int64
+             * @description En dessous, le menu est annulé à la date limite (commande close_menus).
+             */
+            min_dishes?: number;
+            /** @description Plats commandés par tous les étudiants. */
+            readonly dishes_ordered: number;
+            /**
+             * Livraison à domicile possible
+             * @description Option payante, désactivée pour le lancement.
+             */
             home_delivery_enabled?: boolean;
             /**
              * Frais de livraison à domicile (€)
@@ -741,6 +843,7 @@ export interface components {
             /** Message aux étudiants */
             notes?: string;
             readonly orders_count: number;
+            readonly dishes_total: number;
             readonly portions_total: number;
         };
         Rating: {
@@ -771,6 +874,18 @@ export interface components {
          * @enum {string}
          */
         RoleEnum: "student" | "provider" | "admin";
+        Slot: {
+            number: number;
+            /** Format: date */
+            date: string;
+            window: string;
+        };
+        /**
+         * @description * `1` - Créneau 1
+         *     * `2` - Créneau 2
+         * @enum {integer}
+         */
+        SlotEnum: 1 | 2;
         StudentProfile: {
             first_name?: string;
             last_name?: string;
@@ -786,8 +901,12 @@ export interface components {
              * Format: decimal
              */
             weekly_budget?: string;
-            /** Repas Cabas par semaine */
-            meals_per_week?: number;
+            /**
+             * Plats Cabas par semaine
+             * @description 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+             */
+            dishes_per_week?: number;
+            readonly meals_per_week: number;
             /** Format: decimal */
             readonly budget_per_meal: string;
             delivery_mode?: components["schemas"]["DeliveryModeEnum"];
@@ -820,8 +939,11 @@ export interface components {
              * Format: decimal
              */
             weekly_budget?: string;
-            /** Repas Cabas par semaine */
-            meals_per_week?: number;
+            /**
+             * Plats Cabas par semaine
+             * @description 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+             */
+            dishes_per_week?: number;
             delivery_mode?: components["schemas"]["DeliveryModeEnum"];
             collection_point?: number | null;
             /** Adresse */
@@ -842,9 +964,17 @@ export interface components {
             /** Nom */
             name: string;
             /** Famille */
-            kind?: components["schemas"]["KindEnum"];
+            kind?: components["schemas"]["TagKindEnum"];
             readonly kind_label: string;
         };
+        /**
+         * @description * `base` - Base / féculent
+         *     * `protein` - Protéine
+         *     * `cuisine` - Cuisine
+         *     * `style` - Style
+         * @enum {string}
+         */
+        TagKindEnum: "base" | "protein" | "cuisine" | "style";
         Tracking: {
             code: components["schemas"]["CodeEnum"];
             label: string;
@@ -859,8 +989,13 @@ export interface components {
         };
         WeekItem: {
             menu_item_id: number;
-            /** Format: decimal */
+            /**
+             * Format: decimal
+             * @description Prix du plat de 5 portions.
+             */
             unit_price: string;
+            /** Format: decimal */
+            price_per_meal: string;
             dish: components["schemas"]["Dish"];
             rank: number;
             /** Format: double */
@@ -877,7 +1012,7 @@ export interface components {
             popularity: number;
             /** @description Faux si le régime ou une allergie exclut le plat. */
             compatible: boolean;
-            /** @description Portions restantes, null = illimité. */
+            /** @description Plats restants, null = illimité. */
             remaining: number | null;
             reasons: string[];
             warnings: string[];

@@ -26,13 +26,13 @@ class SignupAndProfileTests(TestCase):
             "/api/me/profile/",
             {
                 "first_name": "Nora", "diet": "vegetarian", "allergens": [self.allergens["gluten"].id],
-                "liked_tags": [self.tags["riz"].id], "weekly_budget": "40.00", "meals_per_week": 8,
+                "liked_tags": [self.tags["riz"].id], "weekly_budget": "40.00", "dishes_per_week": 2,
                 "delivery_mode": "pickup", "collection_point": self.point.id,
             },
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(response.json()["budget_per_meal"], "5.00")
+        self.assertEqual(response.json()["budget_per_meal"], "4.00")  # 40 € / (2 plats x 5)
         me = client.get("/api/me/").json()
         self.assertEqual((me["first_name"], me["profile_completed"]), ("Nora", True))
 

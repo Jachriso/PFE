@@ -21,5 +21,5 @@ class UserAdmin(BaseUserAdmin):
 
 @admin.register(StudentProfile)
 class StudentProfileAdmin(admin.ModelAdmin):
-    list_display = ["user", "school", "diet", "weekly_budget", "meals_per_week", "onboarding_completed"]
+    list_display = ["user", "school", "diet", "weekly_budget", "dishes_per_week", "onboarding_completed"]
     search_fields = ["user__email", "school"]

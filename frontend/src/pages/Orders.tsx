@@ -58,6 +58,14 @@ export default function OrdersPage() {
   );
 }
 
+/** "Retrait le lundi 7 décembre, 18h – 20h" for the slot of a line. */
+function slotLabel(order: Order, slot: number) {
+  const found = order.menu.slots.find((s) => s.number === slot) ?? order.menu.slots[0];
+  if (!found) return "";
+  const verb = order.tracking.code === "delivered" ? "Remis" : "Retrait";
+  return `${verb} le ${longDay(found.date)}, ${found.window}`;
+}
+
 function OrderTicket({ order, myRatings }: { order: Order; myRatings: Map<number, number> }) {
   const cancel = useCancelOrder();
   const rate = useRateDish();
@@ -113,9 +121,7 @@ function OrderTicket({ order, myRatings }: { order: Order; myRatings: Map<number
         {!cancelled && (
           <p className="text-sm">
             <span className="font-semibold">
-              {order.tracking.code === "delivered"
-                ? `Remise le ${longDay(order.menu.delivery_date)}`
-                : `${order.delivery_mode === "pickup" ? "À récupérer" : "Livraison"} le ${longDay(order.menu.delivery_date)}, ${order.menu.delivery_window}`}
+              {order.delivery_mode === "pickup" ? "Point relais" : "Livraison à domicile"}
             </span>
             <br />
             <span className="text-encre-douce">{place}</span>
@@ -126,7 +132,13 @@ function OrderTicket({ order, myRatings }: { order: Order; myRatings: Map<number
           {order.lines.map((line) => (
             <li key={line.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
               <span>
-                <span className="tabular font-bold">{line.quantity} ×</span> {line.dish_name}
+                <span className="tabular font-bold">{line.quantity} plat{line.quantity > 1 ? "s" : ""} ×</span>{" "}
+                {line.dish_name}
+                {!cancelled && (
+                  <span className="block text-sm text-encre-douce">
+                    {slotLabel(order, line.slot ?? 1)}
+                  </span>
+                )}
               </span>
               <span className="flex items-center gap-4">
                 {order.can_rate && (

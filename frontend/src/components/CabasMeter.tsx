@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 type CabasMeterProps = {
   /** Meals the student plans per week (their profile). */
   planned: number;
-  /** Portions currently in the cabas. */
+  /** Portions currently in the cabas (dishes × 5). */
   portions: number;
   total: number;
   budget: number;
@@ -17,8 +17,8 @@ type CabasMeterProps = {
  */
 export function CabasMeter({ planned, portions, total, budget, className }: CabasMeterProps) {
   const slots = Math.max(planned, portions);
-  const rows = slots <= 14 ? 2 : 3;
-  const columns = Math.max(1, Math.ceil(slots / rows));
+  // One row per dish of 5 portions.
+  const columns = 5;
   const over = total > budget + 0.001;
   const ratio = budget > 0 ? Math.min(total / budget, 1) : 0;
   const left = budget - total;
@@ -49,6 +49,7 @@ export function CabasMeter({ planned, portions, total, budget, className }: Caba
       <div className="flex items-baseline justify-between gap-3">
         <p className="condensed text-lg font-bold">
           {portions} repas <span className="font-medium text-encre-douce">sur {planned}</span>
+
         </p>
         <p className="tabular text-sm text-encre-douce">
           <span className={cn("text-base font-bold", over ? "text-piment" : "text-encre")}>{euros(total)}</span> sur{" "}

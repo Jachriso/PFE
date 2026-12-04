@@ -1,4 +1,4 @@
-"""Back-office (Wagtail) for the team: weekly dashboard, menus, orders, collection points,
+"""Back-office (Wagtail) for the team: weekly dashboard, menus, orders, points relais,
 reports and ratings."""
 from django.db.models import Avg, Count
 from django.http import HttpResponse
@@ -106,6 +106,7 @@ class WeekSummaryPanel(Component):
         return {
             "menu": menu,
             "orders_count": orders.count(),
+            "dishes_ordered": menu.dishes_ordered() if menu else 0,
             "students_total": StudentProfile.objects.count(),
             "open_issues_count": Issue.objects.filter(status=Issue.Status.OPEN).count(),
             "dashboard_url": reverse("cabas_dashboard"),
@@ -123,6 +124,9 @@ def recompute_order_total(request, instance):
     # An administrator may change the lines of an order: keep its total right.
     if isinstance(instance, Order):
         instance.recompute_total()
+    # A menu saved without any dish proposes the whole catalogue of its caterer.
+    if isinstance(instance, WeeklyMenu):
+        instance.fill_with_catalogue()
 
 
 # --- Snippets --------------------------------------------------------------------------------------
@@ -132,7 +136,7 @@ class WeeklyMenuViewSet(SnippetViewSet):
     model = WeeklyMenu
     icon = "calendar-alt"
     menu_label = "Menus de la semaine"
-    list_display = ["__str__", "provider", "order_deadline", "delivery_date", "status"]
+    list_display = ["__str__", "provider", "order_deadline", "delivery_date", "second_delivery_date", "min_dishes", "status"]
     list_filter = ["status", "provider"]
     ordering = ["-week_start"]
 
@@ -142,14 +146,14 @@ class OrderViewSet(SnippetViewSet):
     icon = "clipboard-list"
     menu_label = "Commandes"
     list_display = [
-        "__str__", "menu", "delivery_mode", "collection_point", "portions", "total",
+        "__str__", "menu", "delivery_mode", "collection_point", "dishes", "total",
         "payment_status", "status", "created_at",
     ]
     list_filter = ["menu", "status", "payment_status", "delivery_mode", "collection_point"]
     search_fields = ["student__email", "student__first_name", "student__last_name"]
     list_export = [
-        "id", "student", "menu", "delivery_mode", "collection_point", "delivery_address", "portions",
-        "total", "payment_status", "status", "created_at",
+        "id", "student", "menu", "delivery_mode", "collection_point", "delivery_address", "dishes",
+        "portions", "total", "payment_status", "status", "created_at",
     ]
     export_filename = "cabas_commandes"
 
@@ -157,9 +161,9 @@ class OrderViewSet(SnippetViewSet):
 class CollectionPointViewSet(SnippetViewSet):
     model = CollectionPoint
     icon = "thumbtack"
-    menu_label = "Points de collecte"
-    list_display = ["name", "address", "postal_code", "city", "opening_hours", "is_active"]
-    list_filter = ["is_active", "city"]
+    menu_label = "Points relais"
+    list_display = ["name", "kind", "address", "postal_code", "city", "has_fridge", "is_active"]
+    list_filter = ["is_active", "kind", "has_fridge", "city"]
 
 
 class IssueViewSet(SnippetViewSet):

@@ -8,7 +8,7 @@ type DishLabelProps = {
   item: WeekItem;
   quantity: number;
   onChange?: (quantity: number) => void;
-  /** Max portions the student can still add (capacity of the provider). */
+  /** Max dishes (of 5 portions) the student can still add: 2 a week, and the capacity of the caterer. */
   max?: number;
   readOnly?: boolean;
 };
@@ -26,7 +26,7 @@ function dietBadges(dish: WeekItem["dish"]): string[] {
  * A dish drawn as the label stuck on a meal box: name, price sticker, why it is
  * recommended, nutrition, storage, and the allergens in bold as on a real label.
  */
-export function DishLabel({ item, quantity, onChange, max = 14, readOnly }: DishLabelProps) {
+export function DishLabel({ item, quantity, onChange, max = 2, readOnly }: DishLabelProps) {
   const { dish } = item;
   const soldOut = item.remaining !== null && item.remaining <= 0;
   const disabled = readOnly || !item.compatible || soldOut;
@@ -54,10 +54,12 @@ export function DishLabel({ item, quantity, onChange, max = 14, readOnly }: Dish
             {dish.description && <p className="mt-1 text-sm text-encre-douce">{dish.description}</p>}
           </div>
           <span
-            className="tabular condensed grid size-[4.25rem] shrink-0 -rotate-6 place-items-center rounded-full border-2 border-encre bg-curcuma text-center text-[1.05rem] leading-none font-extrabold"
-            aria-label={`Prix : ${euros(item.unit_price)}`}
+            className="tabular condensed grid size-[5.25rem] shrink-0 -rotate-6 place-items-center content-center gap-0.5 rounded-full border-2 border-encre bg-curcuma text-center leading-none"
+            aria-label={`Prix : ${euros(item.unit_price)} le plat de 5 portions, soit ${euros(item.price_per_meal)} le repas`}
           >
-            {euros(item.unit_price)}
+            <span className="text-[1.05rem] font-extrabold">{euros(item.unit_price)}</span>
+            <span className="text-[0.7rem] font-semibold">les 5 portions</span>
+            <span className="text-[0.7rem]">{euros(item.price_per_meal)}/repas</span>
           </span>
         </header>
 
@@ -92,6 +94,24 @@ export function DishLabel({ item, quantity, onChange, max = 14, readOnly }: Dish
             <dd className="font-semibold">{dish.shelf_life_days} jours</dd>
           </div>
         </dl>
+
+        {dish.price_breakdown && (
+          <details className="text-sm">
+            <summary className="cursor-pointer text-encre-douce">D'où vient le prix ?</summary>
+            <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
+              <dt>Ingrédients (par portion)</dt>
+              <dd className="tabular text-right">{euros(dish.price_breakdown.ingredients)}</dd>
+              <dt>Travail du traiteur</dt>
+              <dd className="tabular text-right">{euros(dish.price_breakdown.labour)}</dd>
+              <dt>Boîte</dt>
+              <dd className="tabular text-right">{euros(dish.price_breakdown.box)}</dd>
+              <dt>Cotisations et frais de paiement</dt>
+              <dd className="tabular text-right">{euros(dish.price_breakdown.charges)}</dd>
+              <dt className="font-semibold">Plat de 5 portions (calculé)</dt>
+              <dd className="tabular text-right font-semibold">{euros(dish.price_breakdown.computed_price)}</dd>
+            </dl>
+          </details>
+        )}
 
         <p className="text-sm">
           <span className="text-encre-douce">Allergènes : </span>
@@ -179,7 +199,7 @@ function QuantityStepper({
         type="button"
         onClick={() => onChange(value - 1)}
         className="grid size-9 place-items-center rounded-[8px] hover:bg-basilic-clair"
-        aria-label={`Retirer une portion de ${name}`}
+        aria-label={`Retirer un plat de ${name}`}
       >
         <Minus className="size-4" />
       </button>
@@ -191,7 +211,7 @@ function QuantityStepper({
         onClick={() => onChange(value + 1)}
         disabled={value >= max}
         className="grid size-9 place-items-center rounded-[8px] hover:bg-basilic-clair disabled:opacity-40"
-        aria-label={`Ajouter une portion de ${name}`}
+        aria-label={`Ajouter un plat de ${name}`}
       >
         <Plus className="size-4" />
       </button>

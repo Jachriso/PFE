@@ -13,15 +13,15 @@ const STEPS = [
   },
   {
     title: "Vos plats, chaque semaine",
-    text: "Le menu du traiteur est classé pour vous. Un bouton compose votre semaine dans votre budget.",
+    text: "Choisissez 1 ou 2 plats de 5 portions dans la carte du traiteur, classée selon vos goûts et votre budget.",
   },
   {
     title: "Une commande groupée",
-    text: "À la date limite, les commandes de tous les étudiants partent ensemble chez le traiteur.",
+    text: "À la date limite, les commandes de tous les étudiants partent ensemble chez le traiteur, dès 4 plats commandés.",
   },
   {
     title: "Le retrait près de chez vous",
-    text: "Vous récupérez votre sac dans un point de collecte, ou vous le faites livrer.",
+    text: "Le traiteur dépose les plats dans votre résidence Crous ou votre maison étudiante, deux fois par semaine.",
   },
 ];
 
@@ -128,7 +128,7 @@ export default function Landing() {
             </p>
             <p className="text-encre-douce">
               Cuisiner pour une seule personne coûte cher et prend du temps. Un traiteur qui cuisine pour tous les
-              étudiants inscrits fait baisser le prix du repas, et un point de collecte près de l'école évite la
+              étudiants inscrits fait baisser le prix du repas, et un point relais dans votre résidence évite la
               livraison.
             </p>
           </div>

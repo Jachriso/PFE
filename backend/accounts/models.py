@@ -91,10 +91,11 @@ class StudentProfile(models.Model):
         default=Decimal("45.00"),
         validators=[MinValueValidator(Decimal("5")), MaxValueValidator(Decimal("300"))],
     )
-    meals_per_week = models.PositiveSmallIntegerField(
-        "repas Cabas par semaine",
-        default=10,
-        validators=[MinValueValidator(1), MaxValueValidator(14)],
+    dishes_per_week = models.PositiveSmallIntegerField(
+        "plats Cabas par semaine",
+        default=2,
+        validators=[MinValueValidator(1), MaxValueValidator(2)],
+        help_text="1 ou 2 plats de 5 portions, soit 5 ou 10 repas.",
     )
     delivery_mode = models.CharField(
         "mode de remise préféré", max_length=20, choices=DeliveryMode.choices, default=DeliveryMode.PICKUP
@@ -105,7 +106,7 @@ class StudentProfile(models.Model):
         null=True,
         blank=True,
         related_name="students",
-        verbose_name="point de collecte préféré",
+        verbose_name="point relais préféré",
     )
     address_line = models.CharField("adresse", max_length=255, blank=True)
     postal_code = models.CharField("code postal", max_length=10, blank=True)
@@ -124,7 +125,7 @@ class StudentProfile(models.Model):
                 FieldPanel("diet"),
                 FieldPanel("allergens"),
                 FieldPanel("liked_tags"),
-                FieldRowPanel([FieldPanel("weekly_budget"), FieldPanel("meals_per_week")]),
+                FieldRowPanel([FieldPanel("weekly_budget"), FieldPanel("dishes_per_week")]),
             ],
             heading="Préférences",
         ),
@@ -148,7 +149,15 @@ class StudentProfile(models.Model):
         return str(self.user)
 
     @property
+    def meals_per_week(self) -> int:
+        """Meals covered by Cabas: 5 portions per dish."""
+        from catalogue.models import PORTIONS_PER_DISH
+
+        return self.dishes_per_week * PORTIONS_PER_DISH
+
+    @property
     def budget_per_meal(self) -> Decimal:
+        """Weekly budget ÷ meals Cabas (e.g. 40 € ÷ (2 plats × 5) = 4,00 € par repas)."""
         return (self.weekly_budget / self.meals_per_week).quantize(Decimal("0.01"))
 
     @property

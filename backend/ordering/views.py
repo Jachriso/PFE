@@ -32,7 +32,7 @@ from .services import cancel_order, distribution_csv, place_order, production_cs
 
 def orders_queryset():
     return Order.objects.select_related("menu", "menu__provider", "collection_point").prefetch_related(
-        "lines", "issues"
+        "lines", "issues", "menu__collection_points"
     )
 
 
@@ -50,6 +50,7 @@ class WeekView(APIView):
             "my_order": None,
             "budget": {
                 "weekly_budget": profile.weekly_budget,
+                "dishes_per_week": profile.dishes_per_week,
                 "meals_per_week": profile.meals_per_week,
                 "budget_per_meal": profile.budget_per_meal,
             },
@@ -60,9 +61,11 @@ class WeekView(APIView):
             fee = Decimal("0")
             if profile.delivery_mode == DeliveryMode.HOME and menu.home_delivery_enabled:
                 fee = menu.home_delivery_fee
-            basket = suggest_basket(recommendations, profile.meals_per_week, profile.weekly_budget, fee)
+            basket = suggest_basket(recommendations, profile.dishes_per_week, profile.weekly_budget, fee)
             data["items"] = recommendations
-            data["suggested_basket"] = [{"menu_item_id": item.id, "quantity": qty} for item, qty in basket]
+            data["suggested_basket"] = [
+                {"menu_item_id": item.id, "quantity": qty, "slot": slot} for item, qty, slot in basket
+            ]
             data["my_order"] = (
                 orders_queryset().filter(student=request.user, menu=menu, status=Order.Status.CONFIRMED).first()
             )
@@ -180,7 +183,7 @@ def provider_menus(user):
     confirmed = Q(orders__status=Order.Status.CONFIRMED)
     return menus.annotate(
         orders_count=Count("orders", filter=confirmed, distinct=True),
-        portions_total=Sum("orders__lines__quantity", filter=confirmed),
+        dishes_total=Sum("orders__lines__quantity", filter=confirmed),
     ).order_by("-week_start")
 
 
@@ -191,7 +194,7 @@ class ProviderMenuListView(APIView):
     def get(self, request):
         menus = provider_menus(request.user)
         for menu in menus:
-            menu.portions_total = menu.portions_total or 0
+            menu.dishes_total = menu.dishes_total or 0
         return Response(ProviderMenuSerializer(menus, many=True).data)
 
 

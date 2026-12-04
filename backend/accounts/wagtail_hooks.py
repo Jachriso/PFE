@@ -16,13 +16,13 @@ class StudentProfileViewSet(SnippetViewSet):
     menu_order = 40
     add_to_admin_menu = True
     list_display = [
-        "user", "school", "diet", "weekly_budget", "meals_per_week", "delivery_mode",
+        "user", "school", "diet", "weekly_budget", "dishes_per_week", "delivery_mode",
         "collection_point", "onboarding_completed", "created_at",
     ]
     list_filter = ["diet", "delivery_mode", "collection_point", "onboarding_completed"]
     search_fields = ["user__email", "user__first_name", "user__last_name", "school"]
     list_export = [
-        "user", "school", "diet", "weekly_budget", "meals_per_week", "delivery_mode",
+        "user", "school", "diet", "weekly_budget", "dishes_per_week", "delivery_mode",
         "collection_point", "onboarding_completed", "created_at",
     ]
     export_filename = "cabas_etudiants"
