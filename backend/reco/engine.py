@@ -1,7 +1,7 @@
 """Cabas recommendation engine: ranks the dishes of the week for one student.
 
 Why not the NLGCL model of StudEat? It learnt from ~200,000 Food.com recipes and
-ratings. Cabas offers 8 to 15 dishes a week and has no rating at launch: a graph
+ratings. Cabas offers about 15 dishes a week and has no rating at launch: a graph
 model would have nothing to learn from. We keep the scoring of StudEat
 (studeat/src/scoring.py) and compute it on the tags of the dishes (content-based),
 which works from the first student:
@@ -12,11 +12,12 @@ which works from the first student:
     student vector  "fold-in", as in StudEat: tags chosen in the profile (weight 1)
                     + mean vector of the dishes the student rated 4-5 (weight 1)
                     - 0.5 x mean vector of the dishes rated 1-2
-    popularity      portions ordered over the last 8 weeks + 2 x good ratings - 2 x bad
+    popularity      dishes ordered over the last 8 weeks + 2 x good ratings - 2 x bad
                     ratings, then log1p and rescaled to [0, 1] over the menu (pop01 of StudEat)
 
 Hard rules come first (no ML): the diet and the declared allergies exclude a dish.
-Adjustments after the score: -0.15 if the dish costs more than the budget per meal,
+Adjustments after the score: -0.15 if a portion costs more than the budget per meal
+(weekly budget / (dishes per week x 5)),
 -0.30 if the student rated it 1-2, +0.10 if they rated it 4-5.
 Cold start (no taste, no rating): popularity only, as in StudEat.
 
@@ -186,13 +187,13 @@ def recommend(menu: WeeklyMenu, user, profile: StudentProfile | None = None) -> 
         rec.popularity = popularity.get(dish.id, 0.0)
         rec.avg_rating, rec.ratings_count = rating_info.get(dish.id, (None, 0))
         rec.my_rating = my_ratings.get(dish.id)
-        if item.max_portions is not None:
-            rec.remaining = max(item.max_portions - ordered_by_others.get(item.id, 0), 0)
+        if item.max_dishes is not None:
+            rec.remaining = max(item.max_dishes - ordered_by_others.get(item.id, 0), 0)
 
         # Score: StudEat formula, or popularity alone for a brand-new student.
         rec.score = W_COS * rec.match + W_POP * rec.popularity if student_vec else rec.popularity
 
-        price = item.unit_price
+        price = item.price_per_meal  # a dish = 5 portions: compare the price of one meal
         if price > budget_per_meal * OVER_BUDGET_RATIO:
             rec.score -= BUDGET_PENALTY
             rec.warnings.append(f"Au-dessus de votre budget par repas ({budget_per_meal} €)")
@@ -232,37 +233,48 @@ def recommend(menu: WeeklyMenu, user, profile: StudentProfile | None = None) -> 
 
 def suggest_basket(
     recommendations: list[Recommendation],
-    meals_per_week: int,
+    dishes_per_week: int,
     weekly_budget: Decimal,
     delivery_fee: Decimal = Decimal("0"),
-) -> list[tuple[MenuItem, int]]:
-    """A ready-made week: the best dishes, spread over about 2 portions each, within budget.
+    slots: int | None = None,
+) -> list[tuple[MenuItem, int, int]]:
+    """A ready-made week: (menu item, number of dishes, pickup slot), within the budget.
 
-    Takes the k best compatible dishes (k = half the meals, at least 2), then adds one
-    portion of each in turn, best first, until the number of meals or the budget is reached.
+    Picks `dishes_per_week` whole dishes of 5 portions, best ranked first, a different dish
+    each time when possible (the meat dish and the vegetarian dish), and only if the price of
+    the dish still fits in what is left of the weekly budget. The 1st dish is picked up at
+    slot 1, the 2nd at slot 2 (a dish keeps 3 days), when the menu has 2 slots.
     """
     pool = [
         r for r in recommendations
         if r.compatible and r.available and not (r.my_rating is not None and r.my_rating <= 2)
     ]
-    if not pool or meals_per_week <= 0:
+    if not pool or dishes_per_week <= 0:
         return []
-    k = min(len(pool), max(2, math.ceil(meals_per_week / 2)))
-    chosen = pool[:k]
-    per_dish_cap = max(3, math.ceil(meals_per_week / k))
-    quantities = {r.menu_item.id: 0 for r in chosen}
+    if slots is None:
+        slots = len(pool[0].menu_item.menu.slots)
     budget_left = Decimal(weekly_budget) - Decimal(delivery_fee)
-    total, added = 0, True
-    while total < meals_per_week and added:
-        added = False
-        for r in chosen:
-            if total >= meals_per_week:
+    taken: dict[int, int] = {}
+    picks: list[MenuItem] = []
+    for _ in range(dishes_per_week):
+        # Variety first: dishes not picked yet, in the order of the ranking.
+        candidates = [r for r in pool if r.menu_item.id not in taken] + [r for r in pool if r.menu_item.id in taken]
+        for r in candidates:
+            item = r.menu_item
+            left = None if r.remaining is None else r.remaining - taken.get(item.id, 0)
+            if (left is None or left > 0) and item.unit_price <= budget_left:
+                picks.append(item)
+                taken[item.id] = taken.get(item.id, 0) + 1
+                budget_left -= item.unit_price
                 break
-            cap = per_dish_cap if r.remaining is None else min(per_dish_cap, r.remaining)
-            price = r.menu_item.unit_price
-            if quantities[r.menu_item.id] < cap and price <= budget_left:
-                quantities[r.menu_item.id] += 1
-                budget_left -= price
-                total += 1
-                added = True
-    return [(r.menu_item, quantities[r.menu_item.id]) for r in chosen if quantities[r.menu_item.id]]
+        else:
+            break  # nothing fits in the budget any more
+    lines: dict[tuple[int, int], list] = {}
+    for index, item in enumerate(picks):
+        slot = min(index + 1, max(slots, 1))
+        key = (item.id, slot)
+        if key in lines:
+            lines[key][1] += 1
+        else:
+            lines[key] = [item, 1, slot]
+    return [tuple(line) for line in lines.values()]

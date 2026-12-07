@@ -76,7 +76,7 @@ export function AddressAutocomplete({
             <li key={feature.properties.label}>
               <button
                 type="button"
-                className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-basilic-clair focus-visible:bg-basilic-clair"
+                className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-bleu-clair focus-visible:bg-bleu-clair"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   const [lon, lat] = feature.geometry.coordinates;
@@ -90,7 +90,7 @@ export function AddressAutocomplete({
                   setOpen(false);
                 }}
               >
-                <MapPin className="size-4 shrink-0 text-basilic" aria-hidden />
+                <MapPin className="size-4 shrink-0 text-rouge-fonce" aria-hidden />
                 {feature.properties.label}
               </button>
             </li>

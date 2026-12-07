@@ -61,7 +61,7 @@ class RecommendTests(TestCase):
             order = Order.objects.create(student=other, menu=self.menu, collection_point=self.point)
             item = self.items["sale"]
             OrderLine.objects.create(order=order, menu_item=item, dish=item.dish, dish_name="x",
-                                     unit_price=item.unit_price, quantity=4)
+                                     unit_price=item.unit_price, quantity=2)
         newcomer = make_student("new@test.fr", point=self.point)
         recs = recommend(self.menu, newcomer)
         self.assertEqual(recs[0].menu_item.dish.name, "Petit salé")
@@ -86,22 +86,34 @@ class BasketTests(TestCase):
     def setUp(self):
         self.provider, self.dishes, self.tags, _ = make_catalogue()
         self.point = make_point()
+        self.menu, self.items = make_menu(self.provider, {k: self.dishes[k] for k in ("curry", "chili")})
 
-    def test_basket_fills_the_week_within_budget(self):
-        menu, _ = make_menu(self.provider, self.dishes)
-        user = make_student(point=self.point, meals=10, budget="45")
-        basket = suggest_basket(recommend(menu, user), 10, Decimal("45"))
-        portions = sum(q for _, q in basket)
-        cost = sum(item.unit_price * q for item, q in basket)
-        self.assertEqual(portions, 10)
-        self.assertLessEqual(cost, Decimal("45"))
-        self.assertTrue(all(q <= 3 for _, q in basket))
+    def test_two_different_dishes_one_per_slot_within_budget(self):
+        user = make_student(point=self.point, dishes=2, budget="45")
+        basket = suggest_basket(recommend(self.menu, user), 2, Decimal("45"))
+        self.assertEqual(sorted((q, slot) for _, q, slot in basket), [(1, 1), (1, 2)])
+        self.assertEqual({item.id for item, _, _ in basket}, {self.items["curry"].id, self.items["chili"].id})
+        self.assertLessEqual(sum(item.unit_price * q for item, q, _ in basket), Decimal("45"))
+
+    def test_one_compatible_dish_is_taken_twice(self):
+        user = make_student(diet=Diet.VEGAN, point=self.point)
+        basket = suggest_basket(recommend(self.menu, user), 2, Decimal("45"))
+        self.assertEqual(basket, [(self.items["chili"], 1, 1), (self.items["chili"], 1, 2)])
 
     def test_basket_stops_at_budget_and_capacity(self):
-        menu, items = make_menu(self.provider, self.dishes, caps={"chili": 1})
         user = make_student(diet=Diet.VEGAN, point=self.point)
-        basket = suggest_basket(recommend(menu, user), 10, Decimal("45"))
-        self.assertEqual(basket, [(items["chili"], 1)])
+        self.items["chili"].max_dishes = 1
+        self.items["chili"].save()
+        basket = suggest_basket(recommend(self.menu, user), 2, Decimal("45"))
+        self.assertEqual(basket, [(self.items["chili"], 1, 1)])
         poor = make_student("p@test.fr", point=self.point)
-        basket = suggest_basket(recommend(menu, poor), 10, Decimal("10"))
-        self.assertLessEqual(sum(i.unit_price * q for i, q in basket), Decimal("10"))
+        basket = suggest_basket(recommend(self.menu, poor), 2, Decimal("20"))
+        self.assertEqual(basket, [(self.items["chili"], 1, 1)])  # only the 18,50 € dish fits
+        self.assertEqual(suggest_basket(recommend(self.menu, poor), 2, Decimal("10")), [])
+
+    def test_budget_per_meal_is_compared_with_the_price_of_one_meal(self):
+        # 18 € for 1 dish = 3,60 € per meal: the curry (4,40 € per meal) is above, the chili (3,70 €) is fine.
+        user = make_student(point=self.point, dishes=1, budget="18")
+        recs = {r.menu_item.dish.name: r for r in recommend(self.menu, user)}
+        self.assertTrue(any("Au-dessus" in w for w in recs["Curry de poulet"].warnings))
+        self.assertFalse(any("Au-dessus" in w for w in recs["Chili sin carne"].warnings))

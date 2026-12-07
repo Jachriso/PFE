@@ -23,11 +23,11 @@ def make_catalogue():
         return d
 
     dishes = {
-        "curry": dish("Curry de poulet", "4.40", ["poulet", "riz", "epice"], ["lait"], is_halal=True),
-        "mafe": dish("Mafé", "4.50", ["poulet", "riz"], ["arachides"], is_halal=True),
-        "chili": dish("Chili sin carne", "3.70", ["riz", "legumineuses", "epice"], is_vegan=True, is_halal=True),
-        "gratin": dish("Gratin de pâtes", "3.90", ["pates"], ["gluten", "lait"], is_vegetarian=True),
-        "sale": dish("Petit salé", "4.00", ["legumineuses"], contains_pork=True),
+        "curry": dish("Curry de poulet", "22.00", ["poulet", "riz", "epice"], ["lait"], is_halal=True),
+        "mafe": dish("Mafé", "22.50", ["poulet", "riz"], ["arachides"], is_halal=True),
+        "chili": dish("Chili sin carne", "18.50", ["riz", "legumineuses", "epice"], is_vegan=True, is_halal=True),
+        "gratin": dish("Gratin de pâtes", "19.50", ["pates"], ["gluten", "lait"], is_vegetarian=True),
+        "sale": dish("Petit salé", "20.00", ["legumineuses"], contains_pork=True),
     }
     return provider, dishes, tags, allergens
 
@@ -39,35 +39,44 @@ def make_point(name="Point test"):
     )
 
 
-def make_menu(provider, dishes, *, open=True, delivered=False, caps=None, week_offset=0):
+def make_menu(provider, dishes, *, open=True, delivered=False, caps=None, week_offset=0, points=(), slots=2):
+    """A published menu. Prices of the dishes are for a dish of 5 portions; caps in dishes.
+
+    Orders close 7 days before the first pickup day (rule of the back-office); 2 pickup days
+    3 days apart, a third one 2 days later with slots=3.
+    """
     now = timezone.now()
     caps = caps or {}
     if delivered:
-        deadline, delivery = now - timedelta(days=5), timezone.localdate() - timedelta(days=2)
-        status = WeeklyMenu.Status.ARCHIVED
+        deadline, status = now - timedelta(days=9), WeeklyMenu.Status.ARCHIVED  # first pickup 2 days ago
     else:
         deadline = now + timedelta(days=2) if open else now - timedelta(hours=1)
-        delivery = timezone.localdate() + timedelta(days=4)
         status = WeeklyMenu.Status.PUBLISHED
+    delivery = timezone.localdate(deadline) + timedelta(days=7)
     menu = WeeklyMenu.objects.create(
         provider=provider,
         week_start=timezone.localdate() + timedelta(days=7 * week_offset),
         order_deadline=deadline,
         delivery_date=delivery,
+        second_delivery_date=delivery + timedelta(days=3),
+        third_delivery_date=delivery + timedelta(days=5) if slots == 3 else None,
         status=status,
+        home_delivery_enabled=True,
         home_delivery_fee=Decimal("2.50"),
     )
+    menu.collection_points.set(list(points))
+    menu.save()  # ParentalManyToManyField: saved with the menu
     items = {}
     for position, (key, d) in enumerate(dishes.items()):
-        items[key] = MenuItem.objects.create(menu=menu, dish=d, sort_order=position, max_portions=caps.get(key))
+        items[key] = MenuItem.objects.create(menu=menu, dish=d, sort_order=position, max_dishes=caps.get(key))
     return menu, items
 
 
 def make_student(email="etudiant@test.fr", *, diet=Diet.NONE, liked=(), allergens=(), point=None, budget="45",
-                 meals=10, tags=None):
+                 dishes=2, tags=None):
     user = User.objects.create_user(email=email, password=PASSWORD, first_name="Camille", last_name="Test")
     profile = StudentProfile.objects.create(
-        user=user, diet=diet, weekly_budget=Decimal(budget), meals_per_week=meals,
+        user=user, diet=diet, weekly_budget=Decimal(budget), dishes_per_week=dishes,
         delivery_mode=DeliveryMode.PICKUP, collection_point=point, onboarding_completed=True,
         address_line="3 rue des Lilas", postal_code="75011", city="Paris",
     )
@@ -75,3 +84,15 @@ def make_student(email="etudiant@test.fr", *, diet=Diet.NONE, liked=(), allergen
         profile.liked_tags.set([tags[t] for t in liked])
     profile.allergens.set(list(allergens))
     return user
+
+
+def make_provider_user(provider, email="traiteur@test.fr"):
+    """A caterer account: a user linked to a Provider. It never orders."""
+    user = User.objects.create_user(email=email, password=PASSWORD, first_name="Léa", last_name="Traiteur")
+    provider.members.add(user)
+    return user
+
+
+def make_admin(email="admin@test.fr"):
+    """A member of the team, with access to the back-office. It never orders."""
+    return User.objects.create_superuser(email=email, password=PASSWORD)

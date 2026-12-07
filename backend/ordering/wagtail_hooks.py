@@ -1,4 +1,4 @@
-"""Back-office (Wagtail) for the team: weekly dashboard, menus, orders, collection points,
+"""Back-office (Wagtail) for the team: weekly dashboard, menus, orders, points relais,
 reports and ratings."""
 from django.db.models import Avg, Count
 from django.http import HttpResponse
@@ -13,11 +13,18 @@ from wagtail.admin.views.generic import WagtailAdminTemplateMixin
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import SnippetViewSet, SnippetViewSetGroup
 
-from accounts.models import StudentProfile
 from catalogue.models import Dish
 
 from .models import CollectionPoint, Issue, Order, Rating, WeeklyMenu
-from .services import distribution_csv, production_csv, production_summary
+from .services import (
+    admin_summary,
+    cancel_menu_orders,
+    close_due_menus,
+    distribution_csv,
+    mark_order_cancelled,
+    production_csv,
+    production_summary,
+)
 
 LOW_RATING = 3.0
 MIN_RATINGS_FOR_ALERT = 3
@@ -45,20 +52,24 @@ class DashboardView(WagtailAdminTemplateMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        close_due_menus()  # deadline passed: the menu is confirmed, or cancelled and refunded
         menus = WeeklyMenu.objects.select_related("provider").order_by("-week_start")[:20]
         menu_id = self.request.GET.get("menu")
         menu = None
         if menu_id and menu_id.isdigit():
             menu = WeeklyMenu.objects.filter(pk=menu_id).first()
         menu = menu or WeeklyMenu.current() or WeeklyMenu.objects.order_by("-week_start").first()
-        profiles = StudentProfile.objects.all()
+        summary = production_summary(menu) if menu else None
+        if summary:
+            # One column per pickup day of the menu (2 or 3).
+            days = [slot["number"] for slot in menu.slots]
+            for row in summary["dishes"]:
+                row["by_day_list"] = [row[f"slot_{n}"] for n in days]
         context.update(
             {
                 "menus": menus,
                 "menu": menu,
-                "summary": production_summary(menu) if menu else None,
-                "students_total": profiles.count(),
-                "students_completed": profiles.filter(onboarding_completed=True).count(),
+                "summary": summary,
                 "open_issues": Issue.objects.filter(status=Issue.Status.OPEN).select_related("order")[:10],
                 "open_issues_count": Issue.objects.filter(status=Issue.Status.OPEN).count(),
                 "low_rated": low_rated_dishes()[:10],
@@ -101,14 +112,12 @@ class WeekSummaryPanel(Component):
     template_name = "ordering/admin/home_panel.html"
 
     def get_context_data(self, parent_context):
-        menu = WeeklyMenu.current()
-        orders = Order.objects.filter(menu=menu, status=Order.Status.CONFIRMED) if menu else Order.objects.none()
+        close_due_menus()
         return {
-            "menu": menu,
-            "orders_count": orders.count(),
-            "students_total": StudentProfile.objects.count(),
-            "open_issues_count": Issue.objects.filter(status=Issue.Status.OPEN).count(),
+            **admin_summary(),  # the same 4 figures as the administrator's home page in the app
             "dashboard_url": reverse("cabas_dashboard"),
+            "menus_url": reverse("wagtailsnippets_ordering_weeklymenu:list"),
+            "issues_url": reverse("wagtailsnippets_ordering_issue:list"),
         }
 
 
@@ -120,9 +129,19 @@ def add_week_summary_panel(request, panels):
 @hooks.register("after_create_snippet")
 @hooks.register("after_edit_snippet")
 def recompute_order_total(request, instance):
-    # An administrator may change the lines of an order: keep its total right.
     if isinstance(instance, Order):
+        # An administrator may change the lines of an order: keep its total right.
         instance.recompute_total()
+        # Same rule as in the app: a paid order that is cancelled is marked refunded.
+        if instance.status == Order.Status.CANCELLED and (instance.is_paid or not instance.cancel_reason):
+            mark_order_cancelled(instance, Order.CancelReason.TEAM)
+    if isinstance(instance, WeeklyMenu):
+        # A menu saved without any dish proposes the whole catalogue of its caterer.
+        instance.fill_with_catalogue()
+        # A menu cancelled by hand: its orders are cancelled and the paid ones refunded, as at the deadline.
+        if instance.status == WeeklyMenu.Status.CANCELLED:
+            reached = instance.dishes_ordered() >= instance.min_dishes
+            cancel_menu_orders(instance, Order.CancelReason.TEAM if reached else Order.CancelReason.THRESHOLD)
 
 
 # --- Snippets --------------------------------------------------------------------------------------
@@ -132,7 +151,10 @@ class WeeklyMenuViewSet(SnippetViewSet):
     model = WeeklyMenu
     icon = "calendar-alt"
     menu_label = "Menus de la semaine"
-    list_display = ["__str__", "provider", "order_deadline", "delivery_date", "status"]
+    list_display = [
+        "__str__", "provider", "order_deadline", "delivery_date", "second_delivery_date", "third_delivery_date",
+        "min_dishes", "status",
+    ]
     list_filter = ["status", "provider"]
     ordering = ["-week_start"]
 
@@ -142,14 +164,14 @@ class OrderViewSet(SnippetViewSet):
     icon = "clipboard-list"
     menu_label = "Commandes"
     list_display = [
-        "__str__", "menu", "delivery_mode", "collection_point", "portions", "total",
-        "payment_status", "status", "created_at",
+        "__str__", "menu", "collection_point", "dishes", "total",
+        "payment_status", "pickup_code", "status", "created_at",
     ]
     list_filter = ["menu", "status", "payment_status", "delivery_mode", "collection_point"]
-    search_fields = ["student__email", "student__first_name", "student__last_name"]
+    search_fields = ["student__email", "student__first_name", "student__last_name", "pickup_code"]
     list_export = [
-        "id", "student", "menu", "delivery_mode", "collection_point", "delivery_address", "portions",
-        "total", "payment_status", "status", "created_at",
+        "id", "student", "menu", "delivery_mode", "collection_point", "delivery_address", "dishes",
+        "portions", "total", "payment_status", "paid_at", "pickup_code", "status", "cancel_reason", "created_at",
     ]
     export_filename = "cabas_commandes"
 
@@ -157,9 +179,9 @@ class OrderViewSet(SnippetViewSet):
 class CollectionPointViewSet(SnippetViewSet):
     model = CollectionPoint
     icon = "thumbtack"
-    menu_label = "Points de collecte"
-    list_display = ["name", "address", "postal_code", "city", "opening_hours", "is_active"]
-    list_filter = ["is_active", "city"]
+    menu_label = "Points relais"
+    list_display = ["name", "kind", "address", "postal_code", "city", "has_fridge", "is_active"]
+    list_filter = ["is_active", "kind", "has_fridge", "city"]
 
 
 class IssueViewSet(SnippetViewSet):

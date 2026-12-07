@@ -30,8 +30,8 @@ class CollectionPointSerializer(serializers.ModelSerializer):
     class Meta:
         model = CollectionPoint
         fields = [
-            "id", "name", "address", "postal_code", "city", "latitude", "longitude",
-            "opening_hours", "instructions",
+            "id", "name", "kind", "address", "postal_code", "city", "latitude", "longitude",
+            "opening_hours", "instructions", "has_fridge",
         ]
 
 
@@ -44,8 +44,22 @@ class OptionsSerializer(serializers.Serializer):
 
 
 class ProviderBriefSerializer(serializers.Serializer):
+    """The caterer a user works for, with the contact details shown on their profile page
+    (read-only: the team edits them in the back-office). Internal notes are not exposed."""
+
     id = serializers.IntegerField()
     name = serializers.CharField()
+    contact_name = serializers.CharField(allow_blank=True)
+    email = serializers.CharField(allow_blank=True)
+    phone = serializers.CharField(allow_blank=True)
+    address = serializers.CharField(allow_blank=True)
+
+
+# Path of the back-office. Relative on purpose: the app and the back-office are served from the
+# same address (Vite proxy in development, one domain in production), so the session cookie of
+# the app also opens the back-office. An absolute URL built from the request pointed to another
+# host in development (127.0.0.1:8000 instead of localhost:5173) and asked to log in again.
+ADMIN_PATH = "/cms/"
 
 
 class MeSerializer(serializers.ModelSerializer):
@@ -65,12 +79,11 @@ class MeSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(ProviderBriefSerializer(many=True))
     def get_providers(self, user):
-        return [{"id": p.id, "name": p.name} for p in user.providers.all()]
+        return ProviderBriefSerializer(user.providers.all(), many=True).data
 
     def get_admin_url(self, user) -> str | None:
-        if not user.is_cabas_admin:
-            return None
-        return self.context["request"].build_absolute_uri("/cms/")
+        """Path of the back-office for the team ("/cms/"), null for the other roles."""
+        return ADMIN_PATH if user.is_cabas_admin else None
 
 
 class StudentProfileSerializer(serializers.ModelSerializer):
@@ -84,12 +97,13 @@ class StudentProfileSerializer(serializers.ModelSerializer):
         queryset=CollectionPoint.objects.filter(is_active=True), allow_null=True, required=False
     )
     budget_per_meal = serializers.DecimalField(max_digits=6, decimal_places=2, read_only=True)
+    meals_per_week = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = StudentProfile
         fields = [
             "first_name", "last_name", "school", "phone", "diet", "allergens", "liked_tags",
-            "weekly_budget", "meals_per_week", "budget_per_meal", "delivery_mode", "collection_point",
+            "weekly_budget", "dishes_per_week", "meals_per_week", "budget_per_meal", "delivery_mode", "collection_point",
             "address_line", "postal_code", "city", "latitude", "longitude", "onboarding_completed",
         ]
         read_only_fields = ["onboarding_completed"]
@@ -102,7 +116,7 @@ class StudentProfileSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         mode = self._current(attrs, "delivery_mode") or DeliveryMode.PICKUP
         if mode == DeliveryMode.PICKUP and not self._current(attrs, "collection_point"):
-            raise serializers.ValidationError({"collection_point": "Choisissez un point de collecte."})
+            raise serializers.ValidationError({"collection_point": "Choisissez un point relais."})
         if mode == DeliveryMode.HOME:
             missing = {
                 name: "Champ obligatoire pour la livraison à domicile."

@@ -1,6 +1,7 @@
-import { AlertTriangle, Check, Minus, Plus, Star, UtensilsCrossed } from "lucide-react";
+import { AlertTriangle, Minus, Plus, Sparkles, Star } from "lucide-react";
 
 import type { WeekItem } from "@/api/queries";
+import { Badge } from "@/components/ui/misc";
 import { euros } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -8,7 +9,7 @@ type DishLabelProps = {
   item: WeekItem;
   quantity: number;
   onChange?: (quantity: number) => void;
-  /** Max portions the student can still add (capacity of the provider). */
+  /** Max dishes (of 5 portions) the student can still add: 2 a week, and the capacity of the caterer. */
   max?: number;
   readOnly?: boolean;
 };
@@ -23,102 +24,130 @@ function dietBadges(dish: WeekItem["dish"]): string[] {
 }
 
 /**
- * A dish drawn as the label stuck on a meal box: name, price sticker, why it is
- * recommended, nutrition, storage, and the allergens in bold as on a real label.
+ * A recipe of the week: name, price of the dish and of one meal, allergens (always visible,
+ * with an icon and their names: legal information), and the button to add it to the cabas.
+ * The rest (nutrition, composition, where the price comes from) is folded under "Détails".
  */
-export function DishLabel({ item, quantity, onChange, max = 14, readOnly }: DishLabelProps) {
+export function DishLabel({ item, quantity, onChange, max = 2, readOnly }: DishLabelProps) {
   const { dish } = item;
   const soldOut = item.remaining !== null && item.remaining <= 0;
   const disabled = readOnly || !item.compatible || soldOut;
   const titleId = `dish-${item.menu_item_id}`;
+  const breakdown = dish.price_breakdown;
 
   return (
     <article
       aria-labelledby={titleId}
       className={cn(
-        "relative flex flex-col overflow-hidden rounded-label border bg-papier",
-        quantity > 0 ? "border-encre ring-2 ring-curcuma" : "border-ligne-forte",
-        !item.compatible && "opacity-75",
+        "flex flex-col overflow-hidden rounded-panel border bg-papier",
+        quantity > 0 ? "border-encre ring-2 ring-rouge" : "border-ligne",
+        !item.compatible && "opacity-80",
       )}
     >
       {dish.image_url ? (
         <img src={dish.image_url} alt="" className="aspect-[3/2] w-full object-cover" loading="lazy" />
       ) : null}
 
-      <div className="flex flex-1 flex-col gap-3 p-4">
-        <header className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 id={titleId} className="display text-[1.6rem] text-balance">
-              {dish.name}
-            </h3>
-            {dish.description && <p className="mt-1 text-sm text-encre-douce">{dish.description}</p>}
-          </div>
-          <span
-            className="tabular condensed grid size-[4.25rem] shrink-0 -rotate-6 place-items-center rounded-full border-2 border-encre bg-curcuma text-center text-[1.05rem] leading-none font-extrabold"
-            aria-label={`Prix : ${euros(item.unit_price)}`}
-          >
-            {euros(item.unit_price)}
-          </span>
+      <div className="flex flex-1 flex-col gap-3 p-5">
+        <header>
+          <h3 id={titleId} className="condensed text-xl leading-tight font-bold text-balance">
+            {dish.name}
+          </h3>
+          {dish.description && <p className="mt-1 text-sm text-encre-douce">{dish.description}</p>}
         </header>
 
-        {(item.reasons.length > 0 || item.warnings.length > 0) && (
-          <ul className="flex flex-col gap-1 text-sm">
-            {item.warnings.map((text) => (
-              <li key={text} className="flex items-start gap-1.5 font-semibold text-piment">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-                {text}
-              </li>
-            ))}
-            {item.reasons.map((text) => (
-              <li key={text} className="flex items-start gap-1.5 text-basilic-fonce">
-                <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
-                {text}
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {dietBadges(dish).map((badge) => (
+            <Badge key={badge}>{badge}</Badge>
+          ))}
+          {item.avg_rating !== null && (
+            <span className="inline-flex items-center gap-1 text-xs text-encre-douce">
+              <Star className="size-3.5 fill-rouge text-rouge-fonce" aria-hidden />
+              {item.avg_rating.toLocaleString("fr-FR")} ({item.ratings_count} avis)
+            </span>
+          )}
+        </div>
 
-        <dl className="mt-auto grid grid-cols-3 gap-2 border-t border-dashed border-ligne-forte pt-3 text-sm">
-          <div>
-            <dt className="text-encre-douce">Énergie</dt>
-            <dd className="tabular font-semibold">{dish.calories_kcal ? `${dish.calories_kcal} kcal` : "–"}</dd>
-          </div>
-          <div>
-            <dt className="text-encre-douce">Protéines</dt>
-            <dd className="tabular font-semibold">{dish.proteins_g ? `${Number(dish.proteins_g)} g` : "–"}</dd>
-          </div>
-          <div>
-            <dt className="text-encre-douce">Au frais</dt>
-            <dd className="font-semibold">{dish.shelf_life_days} jours</dd>
-          </div>
-        </dl>
-
-        <p className="text-sm">
-          <span className="text-encre-douce">Allergènes : </span>
-          {dish.allergens.length === 0
-            ? "aucun des 14 allergènes réglementaires"
-            : dish.allergens.map((a, i) => (
-                <span key={a.id}>
-                  {i > 0 && ", "}
-                  <strong>{a.name.toLowerCase()}</strong>
-                </span>
-              ))}
+        <p className="flex items-start gap-1.5 text-sm">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-rouge-fonce" aria-hidden />
+          <span>
+            <span className="font-semibold">Allergènes : </span>
+            {dish.allergens.length === 0
+              ? "aucun des 14 allergènes réglementaires"
+              : dish.allergens.map((allergen, index) => (
+                  <span key={allergen.id}>
+                    {index > 0 && ", "}
+                    <strong>{allergen.name.toLowerCase()}</strong>
+                  </span>
+                ))}
+          </span>
         </p>
 
-        <footer className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {dietBadges(dish).map((badge) => (
-              <span key={badge} className="rounded-full border border-ligne-forte px-2 py-0.5 text-xs font-semibold">
-                {badge}
-              </span>
-            ))}
-            {item.avg_rating !== null && (
-              <span className="inline-flex items-center gap-1 text-xs text-encre-douce">
-                <Star className="size-3.5 fill-curcuma text-curcuma-fonce" aria-hidden />
-                {item.avg_rating.toLocaleString("fr-FR")} ({item.ratings_count} avis)
-              </span>
+        {item.warnings.map((text) => (
+          <p key={text} className="flex items-start gap-1.5 text-sm font-semibold text-rouge-fonce">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            {text}
+          </p>
+        ))}
+        {item.compatible && item.reasons[0] && (
+          <p className="flex items-start gap-1.5 text-sm text-bleu-fonce">
+            <Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden />
+            {item.reasons[0]}
+          </p>
+        )}
+
+        <details className="text-sm">
+          <summary className="inline-flex min-h-9 cursor-pointer items-center text-encre-douce underline underline-offset-4">
+            Détails
+          </summary>
+          <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
+            {dish.calories_kcal ? (
+              <>
+                <dt>Énergie par portion</dt>
+                <dd className="tabular text-right">{dish.calories_kcal} kcal</dd>
+              </>
+            ) : null}
+            {dish.proteins_g ? (
+              <>
+                <dt>Protéines</dt>
+                <dd className="tabular text-right">{Number(dish.proteins_g)} g</dd>
+              </>
+            ) : null}
+            <dt>Se conserve au frais</dt>
+            <dd className="text-right">{dish.shelf_life_days} jours</dd>
+            {dish.reheating && (
+              <>
+                <dt>Réchauffage</dt>
+                <dd className="text-right">{dish.reheating}</dd>
+              </>
             )}
-          </div>
+            {breakdown && (
+              <>
+                <dt className="mt-2 font-semibold">Prix d'une portion</dt>
+                <dd />
+                <dt>Ingrédients</dt>
+                <dd className="tabular text-right">{euros(breakdown.ingredients)}</dd>
+                <dt>Travail du traiteur</dt>
+                <dd className="tabular text-right">{euros(breakdown.labour)}</dd>
+                <dt>Boîte</dt>
+                <dd className="tabular text-right">{euros(breakdown.box)}</dd>
+                <dt>Cotisations et frais</dt>
+                <dd className="tabular text-right">{euros(breakdown.charges)}</dd>
+              </>
+            )}
+          </dl>
+          {dish.ingredients && <p className="mt-2 text-encre-douce">{dish.ingredients}</p>}
+        </details>
+
+        <footer className="mt-auto flex items-end justify-between gap-3 border-t border-ligne pt-4">
+          <p
+            className="leading-tight"
+            aria-label={`${euros(item.unit_price)} le plat de 5 portions, soit ${euros(item.price_per_meal)} le repas`}
+          >
+            <span className="tabular text-2xl font-extrabold">{euros(item.price_per_meal)}</span>
+            <span className="text-sm font-semibold"> le repas</span>
+            <span className="tabular block text-sm text-encre-douce">{euros(item.unit_price)} le plat de 5 portions</span>
+          </p>
           {onChange && !readOnly && (
             <QuantityStepper
               name={dish.name}
@@ -130,12 +159,6 @@ export function DishLabel({ item, quantity, onChange, max = 14, readOnly }: Dish
             />
           )}
         </footer>
-        {!item.compatible && !readOnly && (
-          <p className="flex items-center gap-1.5 text-xs text-encre-douce">
-            <UtensilsCrossed className="size-3.5" aria-hidden />
-            Écarté d'après votre profil. Modifiez votre régime ou vos allergies dans votre profil si besoin.
-          </p>
-        )}
       </div>
     </article>
   );
@@ -156,16 +179,15 @@ function QuantityStepper({
   disabled?: boolean;
   soldOut?: boolean;
 }) {
-  if (soldOut && value === 0) {
-    return <span className="text-sm font-semibold text-encre-douce">Complet</span>;
-  }
+  if (soldOut && value === 0) return <Badge>Complet</Badge>;
   if (disabled && value === 0) return null;
   if (value === 0) {
     return (
       <button
         type="button"
         onClick={() => onChange(1)}
-        className="inline-flex h-10 items-center gap-1.5 rounded-control bg-basilic px-4 text-sm font-semibold text-white hover:bg-basilic-fonce"
+        disabled={max <= 0}
+        className="inline-flex h-11 items-center gap-1.5 rounded-full bg-rouge px-5 text-sm font-semibold text-encre hover:bg-rouge-doux disabled:opacity-40"
       >
         <Plus className="size-4" aria-hidden />
         Ajouter
@@ -174,24 +196,24 @@ function QuantityStepper({
     );
   }
   return (
-    <div className="flex items-center gap-1 rounded-control border border-encre bg-papier p-0.5">
+    <div className="flex items-center gap-1 rounded-full border-2 border-encre bg-papier">
       <button
         type="button"
         onClick={() => onChange(value - 1)}
-        className="grid size-9 place-items-center rounded-[8px] hover:bg-basilic-clair"
-        aria-label={`Retirer une portion de ${name}`}
+        className="grid size-11 place-items-center rounded-full hover:bg-bleu-clair"
+        aria-label={`Retirer un plat de ${name}`}
       >
         <Minus className="size-4" />
       </button>
-      <output className="tabular w-7 text-center font-bold" aria-live="polite">
+      <output className="tabular w-6 text-center font-bold" aria-live="polite">
         {value}
       </output>
       <button
         type="button"
         onClick={() => onChange(value + 1)}
         disabled={value >= max}
-        className="grid size-9 place-items-center rounded-[8px] hover:bg-basilic-clair disabled:opacity-40"
-        aria-label={`Ajouter une portion de ${name}`}
+        className="grid size-11 place-items-center rounded-full hover:bg-bleu-clair disabled:opacity-40"
+        aria-label={`Ajouter un plat de ${name}`}
       >
         <Plus className="size-4" />
       </button>

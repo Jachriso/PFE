@@ -7,6 +7,24 @@ info:
     django-allauth en mode headless (/_allauth/browser/v1 pour le web, /_allauth/app/v1
     pour l''appli mobile).'
 paths:
+  /api/admin/summary/:
+    get:
+      operationId: admin_summary_retrieve
+      description: Key figures of the week for the team (the administrator does not
+        order).
+      summary: Chiffres clés de la semaine (équipe)
+      tags:
+      - admin
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSummary'
+          description: ''
   /api/csrf/:
     get:
       operationId: csrf_retrieve
@@ -28,6 +46,8 @@ paths:
   /api/me/:
     get:
       operationId: me_retrieve
+      description: The connected account, whatever its role. The app reads `role`
+        to choose what to show.
       summary: Compte connecté
       tags:
       - me
@@ -43,6 +63,8 @@ paths:
           description: ''
     patch:
       operationId: me_partial_update
+      description: The connected account, whatever its role. The app reads `role`
+        to choose what to show.
       summary: Modifier nom et prénom
       tags:
       - me
@@ -70,7 +92,9 @@ paths:
   /api/me/profile/:
     get:
       operationId: me_profile_retrieve
-      description: Preferences of the student, reused every week.
+      description: |-
+        Preferences of the student, reused every week. Students only: a caterer or an
+        administrator does not order, so they have no student profile (403).
       summary: Profil et préférences
       tags:
       - me
@@ -86,7 +110,9 @@ paths:
           description: ''
     put:
       operationId: me_profile_update
-      description: Preferences of the student, reused every week.
+      description: |-
+        Preferences of the student, reused every week. Students only: a caterer or an
+        administrator does not order, so they have no student profile (403).
       summary: Enregistrer le profil
       tags:
       - me
@@ -113,7 +139,9 @@ paths:
           description: ''
     patch:
       operationId: me_profile_partial_update
-      description: Preferences of the student, reused every week.
+      description: |-
+        Preferences of the student, reused every week. Students only: a caterer or an
+        administrator does not order, so they have no student profile (403).
       summary: Modifier le profil
       tags:
       - me
@@ -160,8 +188,8 @@ paths:
   /api/orders/:
     get:
       operationId: orders_list
-      description: Orders of the connected student. POST creates the order of the
-        week or replaces it.
+      description: Orders of the connected student. POST places the order of the week
+        and pays it (demo).
       tags:
       - orders
       security:
@@ -178,9 +206,14 @@ paths:
           description: ''
     post:
       operationId: orders_create
-      description: Orders of the connected student. POST creates the order of the
-        week or replaces it.
-      summary: Passer ou modifier la commande de la semaine
+      description: 'Enregistre la commande de la semaine et la marque « payée » :
+        c''est un paiement de démonstration, aucune somme n''est débitée et aucun
+        service de paiement n''est appelé. Le formulaire carte de l''appli est contrôlé
+        dans le navigateur : n''envoyez jamais de numéro de carte à cette route, elle
+        l''ignore. La réponse contient le code de retrait. Une commande payée ne se
+        modifie pas : annulez-la (elle est remboursée) puis passez-en une autre, avant
+        la date limite.'
+      summary: Commander et payer (paiement de démonstration)
       tags:
       - orders
       requestBody:
@@ -214,8 +247,8 @@ paths:
   /api/orders/{id}/:
     get:
       operationId: orders_retrieve
-      description: Orders of the connected student. POST creates the order of the
-        week or replaces it.
+      description: Orders of the connected student. POST places the order of the week
+        and pays it (demo).
       parameters:
       - in: path
         name: id
@@ -238,9 +271,9 @@ paths:
   /api/orders/{id}/cancel/:
     post:
       operationId: orders_cancel_create
-      description: Orders of the connected student. POST creates the order of the
-        week or replaces it.
-      summary: Annuler la commande
+      description: Orders of the connected student. POST places the order of the week
+        and pays it (demo).
+      summary: Annuler la commande (remboursée si elle était payée)
       parameters:
       - in: path
         name: id
@@ -263,8 +296,8 @@ paths:
   /api/orders/{id}/issues/:
     post:
       operationId: orders_issues_create
-      description: Orders of the connected student. POST creates the order of the
-        week or replaces it.
+      description: Orders of the connected student. POST places the order of the week
+        and pays it (demo).
       summary: Signaler un problème
       parameters:
       - in: path
@@ -339,6 +372,42 @@ paths:
               schema:
                 $ref: '#/components/schemas/PageDetail'
           description: ''
+  /api/provider/lines/{id}/status/:
+    post:
+      operationId: provider_lines_status_create
+      description: 'The caterer moves one dish of one order: ready, then handed over
+        (or back, after a wrong click).'
+      summary: Marquer le plat d'une commande « prêt » ou « remis »
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - provider
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LineStatusRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LineStatusRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LineStatusRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Schedule'
+          description: ''
   /api/provider/menus/:
     get:
       operationId: provider_menus_list
@@ -387,6 +456,42 @@ paths:
               schema:
                 type: string
           description: ''
+  /api/provider/menus/{id}/mark-ready/:
+    post:
+      operationId: provider_menus_mark_ready_create
+      description: 'The caterer finished a dish for a pickup day: all its orders become
+        "ready".'
+      summary: Marquer un plat « prêt » pour un jour de retrait
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - provider
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkReadyRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MarkReadyRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MarkReadyRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Schedule'
+          description: ''
   /api/provider/menus/{id}/production/:
     get:
       operationId: provider_menus_production_retrieve
@@ -408,6 +513,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Production'
+          description: ''
+  /api/provider/menus/{id}/schedule/:
+    get:
+      operationId: provider_menus_schedule_retrieve
+      description: 'Orders received for a menu: dishes to prepare per pickup day and
+        per point relais.'
+      summary: Plats à préparer par jour de retrait et par point relais
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - provider
+      security:
+      - cookieAuth: []
+      - sessionToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Schedule'
           description: ''
   /api/ratings/:
     get:
@@ -481,6 +610,41 @@ paths:
           description: ''
 components:
   schemas:
+    AdminSummary:
+      type: object
+      description: Key figures of the week for the administrator's home page in the
+        app.
+      properties:
+        menu:
+          allOf:
+          - $ref: '#/components/schemas/Menu'
+          nullable: true
+        orders_count:
+          type: integer
+        dishes_ordered:
+          type: integer
+        min_dishes:
+          type: integer
+        revenue_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        students_count:
+          type: integer
+        open_issues_count:
+          type: integer
+        menus_to_publish:
+          type: integer
+          description: Menus encore en brouillon.
+      required:
+      - dishes_ordered
+      - menu
+      - menus_to_publish
+      - min_dishes
+      - open_issues_count
+      - orders_count
+      - revenue_total
+      - students_count
     Allergen:
       type: object
       properties:
@@ -506,7 +670,15 @@ components:
           type: integer
         quantity:
           type: integer
+          maximum: 2
           minimum: 1
+          description: Plats de 5 portions.
+        slot:
+          type: integer
+          maximum: 3
+          minimum: 1
+          default: 1
+          description: Jour de retrait du plat (1, 2 ou 3, voir menu.slots).
       required:
       - menu_item_id
       - quantity
@@ -517,7 +689,15 @@ components:
           type: integer
         quantity:
           type: integer
+          maximum: 2
           minimum: 1
+          description: Plats de 5 portions.
+        slot:
+          type: integer
+          maximum: 3
+          minimum: 1
+          default: 1
+          description: Jour de retrait du plat (1, 2 ou 3, voir menu.slots).
       required:
       - menu_item_id
       - quantity
@@ -528,15 +708,37 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+        dishes_per_week:
+          type: integer
         meals_per_week:
           type: integer
         budget_per_meal:
           type: string
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+        monthly_budget:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,2})?$
+          description: Plafond du mois pour l'étudiant (200 €).
+        month_spent:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
+          description: Déjà payé pour les plats retirés ce mois-là (commandes annulées
+            exclues).
+        month:
+          type: string
+          format: date
+          description: 'Premier jour du mois concerné : celui du premier retrait du
+            menu affiché.'
       required:
       - budget_per_meal
+      - dishes_per_week
       - meals_per_week
+      - month
+      - month_spent
+      - monthly_budget
       - weekly_budget
     Choice:
       type: object
@@ -550,17 +752,17 @@ components:
       - value
     CodeEnum:
       enum:
-      - editable
-      - preparing
-      - today
-      - delivered
+      - ordered
+      - confirmed
+      - ready
+      - picked_up
       - cancelled
       type: string
       description: |-
-        * `editable` - editable
-        * `preparing` - preparing
-        * `today` - today
-        * `delivered` - delivered
+        * `ordered` - ordered
+        * `confirmed` - confirmed
+        * `ready` - ready
+        * `picked_up` - picked_up
         * `cancelled` - cancelled
     CollectionPoint:
       type: object
@@ -572,6 +774,10 @@ components:
           type: string
           title: Nom
           maxLength: 120
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/CollectionPointKindEnum'
+          title: Type de lieu
         address:
           type: string
           title: Adresse
@@ -599,6 +805,11 @@ components:
         instructions:
           type: string
           title: Consignes de retrait
+        has_fridge:
+          type: boolean
+          title: Réfrigérateur sur place
+          description: Sans frigo, les plats doivent être retirés pendant le créneau
+            (chaîne du froid).
       required:
       - address
       - id
@@ -606,6 +817,18 @@ components:
       - longitude
       - name
       - postal_code
+    CollectionPointKindEnum:
+      enum:
+      - crous
+      - student_house
+      - school
+      - other
+      type: string
+      description: |-
+        * `crous` - Résidence Crous
+        * `student_house` - Maison étudiante
+        * `school` - École ou université partenaire
+        * `other` - Autre
     CsrfResponse:
       type: object
       properties:
@@ -619,7 +842,7 @@ components:
       - home
       type: string
       description: |-
-        * `pickup` - Point de collecte
+        * `pickup` - Point relais
         * `home` - Livraison à domicile
     DietEnum:
       enum:
@@ -658,7 +881,19 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          title: Prix étudiant (€)
+          title: Prix du plat de 5 portions (€)
+          description: Prix payé par l'étudiant pour 5 repas. Reprenez ou arrondissez
+            le prix calculé ci-dessous.
+        price_per_meal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          readOnly: true
+        price_breakdown:
+          allOf:
+          - $ref: '#/components/schemas/PriceBreakdown'
+          nullable: true
+          readOnly: true
         portion_grams:
           type: integer
           maximum: 9223372036854775807
@@ -722,6 +957,8 @@ components:
       - image_url
       - name
       - price
+      - price_breakdown
+      - price_per_meal
       - provider_name
       - tags
     DistributionGroup:
@@ -749,13 +986,19 @@ components:
           type: string
         content:
           type: string
+        dishes:
+          type: integer
         portions:
           type: integer
+        pickup_code:
+          type: string
       required:
       - address
       - content
+      - dishes
       - order_id
       - phone
+      - pickup_code
       - portions
       - student
     Issue:
@@ -834,18 +1077,40 @@ components:
       description: |-
         * `open` - À traiter
         * `resolved` - Résolu
-    KindEnum:
+    LineStatusEnum:
       enum:
-      - base
-      - protein
-      - cuisine
-      - style
+      - confirmed
+      - ready
+      - picked_up
       type: string
       description: |-
-        * `base` - Base / féculent
-        * `protein` - Protéine
-        * `cuisine` - Cuisine
-        * `style` - Style
+        * `confirmed` - Confirmé (à préparer)
+        * `ready` - Prêt
+        * `picked_up` - Remis à l'étudiant
+    LineStatusRequest:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/LineStatusEnum'
+      required:
+      - status
+    MarkReadyRequest:
+      type: object
+      properties:
+        dish_id:
+          type: integer
+        slot:
+          type: integer
+          maximum: 3
+          minimum: 1
+          description: Jour de retrait.
+        collection_point_id:
+          type: integer
+          nullable: true
+          description: Un seul point relais. Absent = tous les points de ce jour.
+      required:
+      - dish_id
+      - slot
     Me:
       type: object
       properties:
@@ -880,6 +1145,8 @@ components:
         admin_url:
           type: string
           nullable: true
+          description: Path of the back-office for the team ("/cms/"), null for the
+            other roles.
           readOnly: true
       required:
       - admin_url
@@ -913,17 +1180,64 @@ components:
           type: string
           format: date-time
           title: Date limite de commande
+          description: 7 jours avant le premier jour de retrait (ex. retrait le 14
+            → limite le 7).
         delivery_date:
           type: string
           format: date
-          title: Date de livraison / retrait
+          title: 'Jour de retrait 1 : date'
+          description: Premier jour de retrait proposé par le traiteur.
         delivery_window:
           type: string
-          title: Créneau
+          title: 'Jour de retrait 1 : horaires'
           maxLength: 60
+        second_delivery_date:
+          type: string
+          format: date
+          nullable: true
+          title: 'Jour de retrait 2 : date'
+          description: 'Obligatoire pour publier : le traiteur propose 2 ou 3 jours
+            (un plat se garde 3 jours).'
+        second_delivery_window:
+          type: string
+          title: 'Jour de retrait 2 : horaires'
+          maxLength: 60
+        third_delivery_date:
+          type: string
+          format: date
+          nullable: true
+          title: 'Jour de retrait 3 : date'
+          description: Facultatif. Vide = 2 jours de retrait.
+        third_delivery_window:
+          type: string
+          title: 'Jour de retrait 3 : horaires'
+          maxLength: 60
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Slot'
+          readOnly: true
+        collection_point_ids:
+          type: array
+          items:
+            type: integer
+          readOnly: true
+          description: Points relais livrés cette semaine.
+        min_dishes:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          title: Seuil (plats minimum)
+          description: En dessous, le menu est annulé à la date limite (commande close_menus).
+        dishes_ordered:
+          type: integer
+          readOnly: true
+          description: Plats commandés par tous les étudiants.
         home_delivery_enabled:
           type: boolean
           title: Livraison à domicile possible
+          description: Option payante, désactivée pour le lancement.
         home_delivery_fee:
           type: string
           format: decimal
@@ -940,24 +1254,29 @@ components:
           type: string
           title: Message aux étudiants
       required:
+      - collection_point_ids
       - delivery_date
+      - dishes_ordered
       - id
       - is_open
       - label
       - order_deadline
       - provider_name
+      - slots
       - week_start
     MenuStatusEnum:
       enum:
       - draft
       - published
       - sent
+      - cancelled
       - archived
       type: string
       description: |-
         * `draft` - Brouillon
         * `published` - Publié (commandes ouvertes)
-        * `sent` - Envoyé au prestataire
+        * `sent` - Confirmé (envoyé au traiteur)
+        * `cancelled` - Annulé (seuil non atteint)
         * `archived` - Archivé
     Options:
       type: object
@@ -1031,6 +1350,9 @@ components:
           format: decimal
           pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
           title: Total (€)
+        dishes:
+          type: integer
+          readOnly: true
         portions:
           type: integer
           readOnly: true
@@ -1041,6 +1363,16 @@ components:
         payment_status_label:
           type: string
           readOnly: true
+        paid_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Payée le
+        pickup_code:
+          type: string
+          readOnly: true
+          description: Code à présenter au point relais. Vide tant que la commande
+            n'est pas payée, ou si elle est annulée.
         student_note:
           type: string
           title: Remarque de l'étudiant
@@ -1058,6 +1390,13 @@ components:
         can_edit:
           type: boolean
           readOnly: true
+          description: Vrai tant que la commande n'est pas payée et que le menu est
+            ouvert.
+        can_cancel:
+          type: boolean
+          readOnly: true
+          description: 'Vrai jusqu''à la date limite : une commande payée est alors
+            remboursée.'
         can_rate:
           type: boolean
           readOnly: true
@@ -1072,21 +1411,28 @@ components:
           readOnly: true
           title: Modifiée le
       required:
+      - can_cancel
       - can_edit
       - can_rate
       - collection_point
       - created_at
       - delivery_mode_label
+      - dishes
       - id
       - issues
       - lines
       - menu
       - payment_status_label
+      - pickup_code
       - portions
       - tracking
       - updated_at
     OrderLine:
       type: object
+      description: |-
+        One dish of an order (or 2 if the same recipe is taken twice for the same day).
+
+        Needs context["menu"] (the menu of the order) and context["cancelled"] (order cancelled).
       properties:
         id:
           type: integer
@@ -1107,21 +1453,60 @@ components:
           readOnly: true
         quantity:
           type: integer
-          maximum: 14
+          maximum: 2
           minimum: 1
-          title: Portions
+          title: Plats (de 5 portions)
+        slot:
+          allOf:
+          - $ref: '#/components/schemas/SlotEnum'
+          title: Jour de retrait
+          minimum: 0
+          maximum: 9223372036854775807
+        portions:
+          type: integer
+          readOnly: true
         line_total:
           type: string
           format: decimal
           pattern: ^-?\d{0,6}(?:\.\d{0,2})?$
           readOnly: true
+        pickup_date:
+          type: string
+          format: date
+          readOnly: true
+          description: Jour de retrait choisi pour ce plat.
+        pickup_window:
+          type: string
+          readOnly: true
+        ready_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Prêt le
+        picked_up_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: Remis le
+        tracking:
+          allOf:
+          - $ref: '#/components/schemas/Tracking'
+          readOnly: true
+        can_rate:
+          type: boolean
+          readOnly: true
       required:
+      - can_rate
       - dish_id
       - dish_name
       - id
       - line_total
       - menu_item_id
+      - pickup_date
+      - pickup_window
+      - portions
       - quantity
+      - tracking
       - unit_price
     OrderStatusEnum:
       enum:
@@ -1129,7 +1514,7 @@ components:
       - cancelled
       type: string
       description: |-
-        * `confirmed` - Confirmée
+        * `confirmed` - En cours
         * `cancelled` - Annulée
     OrderWriteRequest:
       type: object
@@ -1235,11 +1620,12 @@ components:
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
           title: Budget par semaine (€)
-        meals_per_week:
+        dishes_per_week:
           type: integer
-          maximum: 14
+          maximum: 2
           minimum: 1
-          title: Repas Cabas par semaine
+          title: Plats Cabas par semaine
+          description: 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
         delivery_mode:
           $ref: '#/components/schemas/DeliveryModeEnum'
         collection_point:
@@ -1277,6 +1663,41 @@ components:
         * `pending` - À régler
         * `paid` - Payée
         * `refunded` - Remboursée
+    PriceBreakdown:
+      type: object
+      description: Cost of one portion, computed from the recipe and the price scale.
+      properties:
+        ingredients:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          nullable: true
+        labour:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          nullable: true
+        box:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          nullable: true
+        charges:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          nullable: true
+        computed_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          nullable: true
+      required:
+      - box
+      - charges
+      - computed_price
+      - ingredients
+      - labour
     Production:
       type: object
       properties:
@@ -1292,25 +1713,37 @@ components:
             $ref: '#/components/schemas/ProductionDish'
         home_orders:
           type: integer
+        home_dishes:
+          type: integer
         home_portions:
           type: integer
         orders_count:
           type: integer
+        dishes_total:
+          type: integer
         portions_total:
           type: integer
+        min_dishes:
+          type: integer
+        threshold_reached:
+          type: boolean
         distribution:
           type: array
           items:
             $ref: '#/components/schemas/DistributionGroup'
       required:
       - dishes
+      - dishes_total
       - distribution
+      - home_dishes
       - home_orders
       - home_portions
       - menu
+      - min_dishes
       - orders_count
       - points
       - portions_total
+      - threshold_reached
     ProductionDish:
       type: object
       properties:
@@ -1322,8 +1755,19 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+        total_dishes:
+          type: integer
         total_portions:
           type: integer
+        slot_1:
+          type: integer
+          description: Plats à livrer au créneau 1.
+        slot_2:
+          type: integer
+          description: Plats à livrer au créneau 2.
+        slot_3:
+          type: integer
+          description: Plats à livrer au créneau 3 (0 si le menu n'a que 2 jours).
         by_point_list:
           type: array
           items:
@@ -1335,6 +1779,10 @@ components:
       - dish_id
       - dish_name
       - home
+      - slot_1
+      - slot_2
+      - slot_3
+      - total_dishes
       - total_portions
       - unit_price
     ProductionPoint:
@@ -1348,24 +1796,42 @@ components:
           type: string
         orders:
           type: integer
+        dishes:
+          type: integer
         portions:
           type: integer
       required:
       - address
+      - dishes
       - id
       - name
       - orders
       - portions
     ProviderBrief:
       type: object
+      description: |-
+        The caterer a user works for, with the contact details shown on their profile page
+        (read-only: the team edits them in the back-office). Internal notes are not exposed.
       properties:
         id:
           type: integer
         name:
           type: string
+        contact_name:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        address:
+          type: string
       required:
+      - address
+      - contact_name
+      - email
       - id
       - name
+      - phone
     ProviderMenu:
       type: object
       properties:
@@ -1391,17 +1857,64 @@ components:
           type: string
           format: date-time
           title: Date limite de commande
+          description: 7 jours avant le premier jour de retrait (ex. retrait le 14
+            → limite le 7).
         delivery_date:
           type: string
           format: date
-          title: Date de livraison / retrait
+          title: 'Jour de retrait 1 : date'
+          description: Premier jour de retrait proposé par le traiteur.
         delivery_window:
           type: string
-          title: Créneau
+          title: 'Jour de retrait 1 : horaires'
           maxLength: 60
+        second_delivery_date:
+          type: string
+          format: date
+          nullable: true
+          title: 'Jour de retrait 2 : date'
+          description: 'Obligatoire pour publier : le traiteur propose 2 ou 3 jours
+            (un plat se garde 3 jours).'
+        second_delivery_window:
+          type: string
+          title: 'Jour de retrait 2 : horaires'
+          maxLength: 60
+        third_delivery_date:
+          type: string
+          format: date
+          nullable: true
+          title: 'Jour de retrait 3 : date'
+          description: Facultatif. Vide = 2 jours de retrait.
+        third_delivery_window:
+          type: string
+          title: 'Jour de retrait 3 : horaires'
+          maxLength: 60
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Slot'
+          readOnly: true
+        collection_point_ids:
+          type: array
+          items:
+            type: integer
+          readOnly: true
+          description: Points relais livrés cette semaine.
+        min_dishes:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          title: Seuil (plats minimum)
+          description: En dessous, le menu est annulé à la date limite (commande close_menus).
+        dishes_ordered:
+          type: integer
+          readOnly: true
+          description: Plats commandés par tous les étudiants.
         home_delivery_enabled:
           type: boolean
           title: Livraison à domicile possible
+          description: Option payante, désactivée pour le lancement.
         home_delivery_fee:
           type: string
           format: decimal
@@ -1420,11 +1933,17 @@ components:
         orders_count:
           type: integer
           readOnly: true
+        dishes_total:
+          type: integer
+          readOnly: true
         portions_total:
           type: integer
           readOnly: true
       required:
+      - collection_point_ids
       - delivery_date
+      - dishes_ordered
+      - dishes_total
       - id
       - is_open
       - label
@@ -1432,6 +1951,7 @@ components:
       - orders_count
       - portions_total
       - provider_name
+      - slots
       - week_start
     Rating:
       type: object
@@ -1491,6 +2011,185 @@ components:
         * `student` - student
         * `provider` - provider
         * `admin` - admin
+    Schedule:
+      type: object
+      properties:
+        menu:
+          $ref: '#/components/schemas/Menu'
+        can_update:
+          type: boolean
+          description: 'Vrai quand le menu est confirmé : le traiteur peut marquer
+            prêt / remis.'
+        orders_count:
+          type: integer
+        dishes_total:
+          type: integer
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScheduleDay'
+      required:
+      - can_update
+      - days
+      - dishes_total
+      - menu
+      - orders_count
+    ScheduleDay:
+      type: object
+      properties:
+        slot:
+          type: integer
+        date:
+          type: string
+          format: date
+        window:
+          type: string
+        dishes_total:
+          type: integer
+        ready_total:
+          type: integer
+        picked_up_total:
+          type: integer
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/SchedulePoint'
+      required:
+      - date
+      - dishes_total
+      - picked_up_total
+      - points
+      - ready_total
+      - slot
+      - window
+    ScheduleDish:
+      type: object
+      properties:
+        dish_id:
+          type: integer
+        dish_name:
+          type: string
+        quantity:
+          type: integer
+          description: Plats à préparer pour ce jour et ce point relais.
+        ready:
+          type: integer
+        picked_up:
+          type: integer
+      required:
+      - dish_id
+      - dish_name
+      - picked_up
+      - quantity
+      - ready
+    ScheduleLine:
+      type: object
+      properties:
+        line_id:
+          type: integer
+        dish_id:
+          type: integer
+        dish_name:
+          type: string
+        quantity:
+          type: integer
+          description: Plats de 5 portions.
+        step:
+          type: integer
+          description: 1 commandé, 2 confirmé (à préparer), 3 prêt, 4 remis.
+        ready_at:
+          type: string
+          format: date-time
+          nullable: true
+        picked_up_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - dish_id
+      - dish_name
+      - line_id
+      - picked_up_at
+      - quantity
+      - ready_at
+      - step
+    ScheduleOrder:
+      type: object
+      properties:
+        order_id:
+          type: integer
+        student:
+          type: string
+        phone:
+          type: string
+        address:
+          type: string
+        pickup_code:
+          type: string
+          description: Code présenté par l'étudiant au retrait.
+        payment_status:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScheduleLine'
+      required:
+      - address
+      - lines
+      - order_id
+      - payment_status
+      - phone
+      - pickup_code
+      - student
+    SchedulePoint:
+      type: object
+      properties:
+        point_id:
+          type: integer
+          nullable: true
+          description: null = livraison à domicile.
+        name:
+          type: string
+        address:
+          type: string
+        dishes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScheduleDish'
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScheduleOrder'
+      required:
+      - address
+      - dishes
+      - name
+      - orders
+      - point_id
+    Slot:
+      type: object
+      properties:
+        number:
+          type: integer
+        date:
+          type: string
+          format: date
+        window:
+          type: string
+      required:
+      - date
+      - number
+      - window
+    SlotEnum:
+      enum:
+      - 1
+      - 2
+      - 3
+      type: integer
+      description: |-
+        * `1` - Jour 1
+        * `2` - Jour 2
+        * `3` - Jour 3
     StudentProfile:
       type: object
       properties:
@@ -1523,11 +2222,15 @@ components:
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
           title: Budget par semaine (€)
+        dishes_per_week:
+          type: integer
+          maximum: 2
+          minimum: 1
+          title: Plats Cabas par semaine
+          description: 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
         meals_per_week:
           type: integer
-          maximum: 14
-          minimum: 1
-          title: Repas Cabas par semaine
+          readOnly: true
         budget_per_meal:
           type: string
           format: decimal
@@ -1566,6 +2269,7 @@ components:
           title: Profil complété
       required:
       - budget_per_meal
+      - meals_per_week
       - onboarding_completed
     StudentProfileRequest:
       type: object
@@ -1599,11 +2303,12 @@ components:
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
           title: Budget par semaine (€)
-        meals_per_week:
+        dishes_per_week:
           type: integer
-          maximum: 14
+          maximum: 2
           minimum: 1
-          title: Repas Cabas par semaine
+          title: Plats Cabas par semaine
+          description: 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
         delivery_mode:
           $ref: '#/components/schemas/DeliveryModeEnum'
         collection_point:
@@ -1648,7 +2353,7 @@ components:
           maxLength: 60
         kind:
           allOf:
-          - $ref: '#/components/schemas/KindEnum'
+          - $ref: '#/components/schemas/TagKindEnum'
           title: Famille
         kind_label:
           type: string
@@ -1658,16 +2363,34 @@ components:
       - kind_label
       - name
       - slug
+    TagKindEnum:
+      enum:
+      - base
+      - protein
+      - cuisine
+      - style
+      type: string
+      description: |-
+        * `base` - Base / féculent
+        * `protein` - Protéine
+        * `cuisine` - Cuisine
+        * `style` - Style
     Tracking:
       type: object
+      description: 'The 4 steps followed by the student: ordered, confirmed (threshold
+        reached), ready, picked up.'
       properties:
         code:
           $ref: '#/components/schemas/CodeEnum'
         label:
           type: string
+        step:
+          type: integer
+          description: De 1 (commandé) à 4 (retiré), 0 si la commande est annulée.
       required:
       - code
       - label
+      - step
     Week:
       type: object
       properties:
@@ -1707,6 +2430,11 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          description: Prix du plat de 5 portions.
+        price_per_meal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
         dish:
           $ref: '#/components/schemas/Dish'
         rank:
@@ -1728,7 +2456,7 @@ components:
         remaining:
           type: integer
           nullable: true
-          description: Portions restantes, null = illimité.
+          description: Plats restants, null = illimité.
         reasons:
           type: array
           items:
@@ -1754,6 +2482,7 @@ components:
       - menu_item_id
       - my_rating
       - popularity
+      - price_per_meal
       - rank
       - ratings_count
       - reasons

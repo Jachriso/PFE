@@ -2,7 +2,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -10,6 +10,7 @@ from catalogue.models import Allergen, Diet, Tag
 from ordering.models import CollectionPoint, DeliveryMode
 
 from .models import get_profile
+from .permissions import IsStudent
 from .serializers import MeSerializer, OptionsSerializer, StudentProfileSerializer
 
 
@@ -45,6 +46,8 @@ class OptionsView(APIView):
 
 
 class MeView(APIView):
+    """The connected account, whatever its role. The app reads `role` to choose what to show."""
+
     @extend_schema(responses=MeSerializer, summary="Compte connecté")
     def get(self, request):
         return Response(MeSerializer(request.user, context={"request": request}).data)
@@ -58,7 +61,10 @@ class MeView(APIView):
 
 
 class ProfileView(APIView):
-    """Preferences of the student, reused every week."""
+    """Preferences of the student, reused every week. Students only: a caterer or an
+    administrator does not order, so they have no student profile (403)."""
+
+    permission_classes = [IsAuthenticated, IsStudent]
 
     @extend_schema(responses=StudentProfileSerializer, summary="Profil et préférences")
     def get(self, request):

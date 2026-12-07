@@ -1,4 +1,4 @@
-import { Bike, MapPin } from "lucide-react";
+import { AlertCircle, Bike, Check, MapPin } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 
 import { fieldErrors, type ApiError } from "@/api/client";
@@ -6,12 +6,19 @@ import { useOptions, useSaveProfile, type Me, type Profile, type ProfileInput } 
 import { AddressAutocomplete } from "@/components/AddressAutocomplete";
 import { PointsMap } from "@/components/PointsMap";
 import { Button } from "@/components/ui/button";
-import { ChoiceGroup, Chip, Field, FormError, Input } from "@/components/ui/form";
+import { ChoiceGroup, Chip, Field, FormError, Input, Select } from "@/components/ui/form";
 import { PageLoader } from "@/components/ui/misc";
 import { euros } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const KIND_ORDER = ["base", "protein", "cuisine", "style"] as const;
+
+const KIND_LABEL: Record<string, string> = {
+  crous: "Résidence Crous",
+  student_house: "Maison étudiante",
+  school: "École partenaire",
+  other: "Point relais",
+};
 
 function initialState(profile: Profile | undefined, me: Me): ProfileInput {
   return {
@@ -23,7 +30,7 @@ function initialState(profile: Profile | undefined, me: Me): ProfileInput {
     allergens: profile?.allergens ?? [],
     liked_tags: profile?.liked_tags ?? [],
     weekly_budget: profile?.weekly_budget ? String(Number(profile.weekly_budget)) : "45",
-    meals_per_week: profile?.meals_per_week ?? 10,
+    dishes_per_week: profile?.dishes_per_week ?? 2,
     delivery_mode: profile?.delivery_mode ?? "pickup",
     collection_point: profile?.collection_point ?? null,
     address_line: profile?.address_line ?? "",
@@ -78,7 +85,8 @@ export function ProfileForm({
   if (!options.data) return <FormError message="Impossible de charger les listes de choix. Rechargez la page." />;
 
   const budget = Number(form.weekly_budget || 0);
-  const meals = Number(form.meals_per_week || 0);
+  // A dish = 5 portions = 5 meals.
+  const meals = Number(form.dishes_per_week || 0) * 5;
   const points = options.data.collection_points;
 
   function submit(event: FormEvent) {
@@ -93,17 +101,16 @@ export function ProfileForm({
     });
   }
 
-  const sectionClass = "grid gap-6 border-t border-ligne-forte pt-8 md:grid-cols-[14rem_1fr] md:gap-10";
-  const sectionTitle = "condensed text-2xl font-bold leading-tight";
+  const sectionClass = "grid gap-6 rounded-panel border border-ligne bg-papier p-5 sm:p-6 md:grid-cols-[12rem_1fr] md:gap-10";
+  const sectionTitle = "condensed text-xl font-bold leading-tight";
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-10" noValidate>
+    <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
       <section className={sectionClass} aria-labelledby="profil-vous">
         <div>
           <h2 id="profil-vous" className={sectionTitle}>
             Vous
           </h2>
-          <p className="mt-1 text-sm text-encre-douce">Votre nom figure sur le sac remis au point de collecte.</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Prénom" htmlFor="first_name" error={errors.first_name}>
@@ -115,7 +122,7 @@ export function ProfileForm({
           <Field label="École ou campus" htmlFor="school" error={errors.school}>
             <Input id="school" value={form.school} onChange={(e) => set("school", e.target.value)} placeholder="ECE Paris" />
           </Field>
-          <Field label="Téléphone" htmlFor="phone" hint="Facultatif, utile pour la livraison à domicile." error={errors.phone}>
+          <Field label="Téléphone" htmlFor="phone" hint="Facultatif." error={errors.phone}>
             <Input id="phone" type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} autoComplete="tel" />
           </Field>
         </div>
@@ -126,9 +133,7 @@ export function ProfileForm({
           <h2 id="profil-assiette" className={sectionTitle}>
             Ce que vous mangez
           </h2>
-          <p className="mt-1 text-sm text-encre-douce">
-            Les plats qui ne respectent pas votre régime ou vos allergies ne vous sont pas proposés.
-          </p>
+          <p className="mt-1 text-sm text-encre-douce">Les plats incompatibles sont écartés.</p>
         </div>
         <div className="flex flex-col gap-7">
           <ChoiceGroup legend="Régime" error={errors.diet}>
@@ -147,7 +152,7 @@ export function ProfileForm({
               ))}
             </div>
           </ChoiceGroup>
-          <ChoiceGroup legend="Allergies" hint="Les 14 allergènes que les traiteurs doivent déclarer." error={errors.allergens}>
+          <ChoiceGroup legend="Allergies" error={errors.allergens}>
             <div className="flex flex-wrap gap-2">
               {allergens.map((allergen) => (
                 <Chip
@@ -160,10 +165,7 @@ export function ProfileForm({
               ))}
             </div>
           </ChoiceGroup>
-          <ChoiceGroup
-            legend="Ce que vous aimez"
-            hint="Choisissez-en quelques-uns : vos recommandations partent de là, puis s'affinent avec vos notes."
-          >
+          <ChoiceGroup legend="Ce que vous aimez">
             <div className="flex flex-col gap-4">
               {tagGroups.map((group) => (
                 <div key={group.kind}>
@@ -191,33 +193,29 @@ export function ProfileForm({
           <h2 id="profil-semaine" className={sectionTitle}>
             Votre semaine
           </h2>
-          <p className="mt-1 text-sm text-encre-douce">
-            Repère du projet : 10 repas Cabas et 4 déjeuners au Crous à 1 € tiennent sous 200 € par mois.
-          </p>
+          <p className="mt-1 text-sm text-encre-douce">1 ou 2 plats de 5 portions.</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
-            label="Repas Cabas par semaine"
-            htmlFor="meals_per_week"
-            hint="Entre 1 et 14."
-            error={errors.meals_per_week}
+            label="Plats par semaine"
+            htmlFor="dishes_per_week"
+            error={errors.dishes_per_week}
           >
-            <Input
-              id="meals_per_week"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={14}
-              value={form.meals_per_week ?? ""}
-              onChange={(e) => set("meals_per_week", e.target.value === "" ? undefined : Number(e.target.value))}
-            />
+            <Select
+              id="dishes_per_week"
+              value={form.dishes_per_week ?? 2}
+              onChange={(e) => set("dishes_per_week", Number(e.target.value))}
+            >
+              <option value={1}>1 plat (5 repas)</option>
+              <option value={2}>2 plats (10 repas)</option>
+            </Select>
           </Field>
           <Field
             label="Budget par semaine (€)"
             htmlFor="weekly_budget"
             hint={
               budget > 0 && meals > 0
-                ? `Soit ${euros(budget / meals)} par repas, environ ${euros((budget * 52) / 12)} par mois.`
+                ? `Soit ${euros(budget / meals)} par repas.`
                 : undefined
             }
             error={errors.weekly_budget}
@@ -241,21 +239,21 @@ export function ProfileForm({
           <h2 id="profil-remise" className={sectionTitle}>
             Récupérer vos plats
           </h2>
-          <p className="mt-1 text-sm text-encre-douce">Votre choix habituel. Vous pouvez le changer à chaque commande.</p>
+          <p className="mt-1 text-sm text-encre-douce">Modifiable à chaque commande.</p>
         </div>
         <div className="flex flex-col gap-5">
           <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Mode de remise">
             {(
               [
-                { value: "pickup", label: "Point de collecte", detail: "Gratuit, près de votre école ou de chez vous", Icon: MapPin },
-                { value: "home", label: "Livraison à domicile", detail: "Avec des frais de livraison", Icon: Bike },
+                { value: "pickup", label: "Point relais", detail: "Gratuit", Icon: MapPin },
+                { value: "home", label: "À domicile", detail: "Payant, selon les semaines", Icon: Bike },
               ] as const
             ).map(({ value, label, detail, Icon }) => (
               <label
                 key={value}
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-label border p-4 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-curcuma/60",
-                  form.delivery_mode === value ? "border-encre bg-papier ring-2 ring-curcuma" : "border-ligne-forte bg-papier",
+                  "flex cursor-pointer items-start gap-3 rounded-label border p-4 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-bleu-fonce",
+                  form.delivery_mode === value ? "border-encre bg-bleu" : "border-ligne-forte bg-papier hover:bg-bleu-clair",
                 )}
               >
                 <input
@@ -265,25 +263,25 @@ export function ProfileForm({
                   checked={form.delivery_mode === value}
                   onChange={() => set("delivery_mode", value)}
                 />
-                <Icon className="mt-0.5 size-5 text-basilic" aria-hidden />
+                <Icon className="mt-0.5 size-5 shrink-0" aria-hidden />
                 <span>
                   <span className="block font-semibold">{label}</span>
-                  <span className="text-sm text-encre-douce">{detail}</span>
+                  <span className="text-sm">{detail}</span>
                 </span>
               </label>
             ))}
           </div>
 
           {form.delivery_mode === "pickup" ? (
-            <ChoiceGroup legend="Point de collecte" error={errors.collection_point}>
+            <ChoiceGroup legend="Point relais" error={errors.collection_point}>
               <PointsMap points={points} selectedId={form.collection_point} onSelect={(id) => set("collection_point", id)} />
               <div className="grid gap-2 sm:grid-cols-2">
                 {points.map((point) => (
                   <label
                     key={point.id}
                     className={cn(
-                      "flex cursor-pointer flex-col rounded-label border bg-papier p-3 text-sm has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-curcuma/60",
-                      form.collection_point === point.id ? "border-encre ring-2 ring-curcuma" : "border-ligne-forte",
+                      "flex cursor-pointer flex-col rounded-label border p-3 text-sm has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-bleu-fonce",
+                      form.collection_point === point.id ? "border-encre bg-bleu" : "border-ligne-forte bg-papier hover:bg-bleu-clair",
                     )}
                   >
                     <input
@@ -294,10 +292,13 @@ export function ProfileForm({
                       onChange={() => set("collection_point", point.id)}
                     />
                     <span className="font-semibold">{point.name}</span>
-                    <span className="text-encre-douce">
+                    <span>
                       {point.address}, {point.postal_code} {point.city}
                     </span>
-                    {point.opening_hours && <span className="text-encre-douce">{point.opening_hours}</span>}
+                    <span>
+                      {KIND_LABEL[point.kind ?? "other"]}
+                      {point.has_fridge ? " · frigo sur place" : " · sans frigo"}
+                    </span>
                   </label>
                 ))}
               </div>
@@ -323,15 +324,17 @@ export function ProfileForm({
         </div>
       </section>
 
-      <div className="flex flex-col gap-3 border-t border-ligne-forte pt-8 sm:flex-row sm:items-center sm:justify-end">
+      <div className="flex flex-col gap-3 pt-3 sm:flex-row sm:items-center sm:justify-end">
         {save.isError && Object.keys(errors).length === 0 && <FormError message={(save.error as ApiError).message} />}
         {save.isError && Object.keys(errors).length > 0 && (
-          <p role="alert" className="text-sm font-semibold text-piment">
-            Corrigez les champs signalés en rouge.
+          <p role="alert" className="flex items-center gap-1.5 text-sm font-semibold text-rouge-fonce">
+            <AlertCircle className="size-4 shrink-0" aria-hidden />
+            Corrigez les champs signalés.
           </p>
         )}
         {save.isSuccess && !onSaved && (
-          <p role="status" className="text-sm font-semibold text-basilic">
+          <p role="status" className="flex items-center gap-1.5 text-sm font-semibold">
+            <Check className="size-4 shrink-0" aria-hidden />
             Profil enregistré.
           </p>
         )}

@@ -1,0 +1,117 @@
+/* Cabas colours in the Wagtail back-office. Loaded right after Wagtail's core.css
+   (hook insert_global_admin_css in cms/wagtail_hooks.py).
+
+   Same palette as the app (frontend/src/index.css):
+     red        #DA6167   brand colour: large accents only (white text on it is not readable enough)
+     dark red   #B23A41   buttons and links, white text on it: contrast 5.9:1
+     blue       #A8BDEA   backgrounds only
+     off-white  #FFF9F4   page background
+     ink        #2A1A1E   text, sidebar
+   Wagtail builds its shades from the hue / saturation / lightness of two colours. */
+
+:root {
+  /* "primary" = ink #2A1A1E: sidebar, labels, titles */
+  --w-color-primary-hue: 345;
+  --w-color-primary-saturation: 23.5%;
+  --w-color-primary-lightness: 13.3%;
+  /* "secondary" = dark red #B23A41: buttons, links */
+  --w-color-secondary-hue: 356.5;
+  --w-color-secondary-saturation: 50.8%;
+  --w-color-secondary-lightness: 46.3%;
+  /* keyboard focus: dark blue, visible on the off-white page and on the dark sidebar's edge */
+  --w-color-focus: #2f4e96;
+}
+
+/* Light theme only: the dark theme of Wagtail keeps its own surfaces. */
+.w-theme-light {
+  --w-color-surface-page: #fff9f4;
+  --w-color-surface-header: #fff9f4;
+  --w-color-surface-dashboard-panel: #ffffff;
+  --w-color-surface-field: #ffffff;
+  --w-color-surface-menu-item-active: #b23a41;
+  --w-color-surface-info-panel: #e9eefa;
+  --w-color-border-furniture: #eadfd8;
+}
+@media (prefers-color-scheme: light) {
+  .w-theme-system {
+    --w-color-surface-page: #fff9f4;
+    --w-color-surface-header: #fff9f4;
+    --w-color-surface-dashboard-panel: #ffffff;
+    --w-color-surface-field: #ffffff;
+    --w-color-surface-menu-item-active: #b23a41;
+    --w-color-surface-info-panel: #e9eefa;
+    --w-color-border-furniture: #eadfd8;
+  }
+}
+
+/* Rounder buttons and fields, as in the app. */
+.button,
+.w-field__input input,
+.w-field__input select,
+.w-field__input textarea {
+  border-radius: 0.75rem;
+}
+
+/* Logo at the top of the sidebar and on the login page. */
+.sidebar-custom-branding {
+  margin: 1.25rem auto;
+  padding: 0;
+}
+.sidebar-custom-branding img {
+  border-radius: 0.75rem;
+  display: block;
+  height: 3rem;
+  margin: 0 auto;
+  width: 3rem;
+}
+.cabas-login-logo {
+  margin: 2rem auto 0;
+  width: 5rem;
+}
+.cabas-login-logo img {
+  border-radius: 1.25rem;
+  display: block;
+  width: 100%;
+}
+.cabas-login-back {
+  margin-top: 1.5rem;
+  text-align: center;
+}
+
+/* Home page: the 4 figures of the week (ordering/admin/home_panel.html). */
+.cabas-home {
+  background: var(--w-color-surface-dashboard-panel);
+  border: 1px solid var(--w-color-border-furniture);
+  border-radius: 1.25rem;
+  padding: 1.5rem;
+}
+.cabas-home__meta {
+  color: var(--w-color-text-meta);
+  margin: 0.25rem 0 0;
+}
+.cabas-home__kpis {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  margin: 1.25rem 0;
+}
+.cabas-home__kpi {
+  background: var(--w-color-surface-page);
+  border-radius: 1rem;
+  padding: 0.875rem 1rem;
+}
+.cabas-home__kpi strong {
+  display: block;
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.cabas-home__kpi span {
+  color: var(--w-color-text-meta);
+  font-size: 0.875rem;
+}
+.cabas-home__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

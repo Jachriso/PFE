@@ -17,7 +17,7 @@ export function PointsMap({
   const bounds = latLngBounds(points.map((p) => [Number(p.latitude), Number(p.longitude)]));
 
   return (
-    <div className="h-64 overflow-hidden rounded-label border border-ligne-forte" aria-hidden>
+    <div className="h-64 overflow-hidden rounded-label border border-ligne" aria-hidden>
       <MapContainer bounds={bounds.pad(0.25)} scrollWheelZoom={false} attributionControl={false} className="h-full w-full">
         <AttributionControl prefix='<a href="https://leafletjs.com">Leaflet</a>' />
         <TileLayer
@@ -32,9 +32,9 @@ export function PointsMap({
               center={[Number(point.latitude), Number(point.longitude)]}
               radius={selected ? 11 : 8}
               pathOptions={{
-                color: "#33203A",
+                color: "#2A1A1E",
                 weight: 2,
-                fillColor: selected ? "#F4B400" : "#1E6B47",
+                fillColor: selected ? "#DA6167" : "#A8BDEA",
                 fillOpacity: 1,
               }}
               eventHandlers={{ click: () => onSelect?.(point.id) }}

@@ -181,8 +181,15 @@ SPECTACULAR_SETTINGS = {
         "MenuStatusEnum": "ordering.models.WeeklyMenu.Status",
         "IssueCategoryEnum": "ordering.models.Issue.Category",
         "IssueStatusEnum": "ordering.models.Issue.Status",
+        "LineStatusEnum": "ordering.models.LineStatus",
     },
 }
+
+# --- Cabas ----------------------------------------------------------------------
+
+# What a student can spend on food in a month. The app shows the total of the month against
+# this amount (and warns above it); it does not block the order.
+CABAS_MONTHLY_BUDGET = int(os.getenv("CABAS_MONTHLY_BUDGET", "200"))
 
 # CORS: only needed when the front is not served from the same address as the API
 # (mobile app built with Capacitor, or front hosted elsewhere).
@@ -221,6 +228,11 @@ WAGTAILADMIN_BASE_URL = BACKEND_URL
 WAGTAILSEARCH_BACKENDS = {"default": {"BACKEND": "wagtail.search.backends.database"}}
 WAGTAILDOCS_EXTENSIONS = ["csv", "docx", "odt", "pdf", "pptx", "txt", "xlsx"]
 WAGTAILIMAGES_MAX_UPLOAD_SIZE = 5 * 1024 * 1024
+# A back-office to the point: no "new version of Wagtail" notice, no "what's new" banner.
+WAGTAIL_ENABLE_UPDATE_CHECK = False
+WAGTAIL_ENABLE_WHATS_NEW_BANNER = False
+# Login page of the back-office in French (see cms/forms.py).
+WAGTAILADMIN_USER_LOGIN_FORM = "cms.forms.CabasLoginForm"
 
 # --- Production hardening (only when DEBUG is off) ------------------------------------
 
