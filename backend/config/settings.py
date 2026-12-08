@@ -149,6 +149,13 @@ HEADLESS_FRONTEND_URLS = {
 
 EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "Cabas <no-reply@cabas.local>")
+# Real sending (EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend): SMTP server.
+EMAIL_HOST = os.getenv("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+EMAIL_TIMEOUT = 10  # seconds: a slow mail server must not freeze the sign-up
 
 # --- API ------------------------------------------------------------------------
 

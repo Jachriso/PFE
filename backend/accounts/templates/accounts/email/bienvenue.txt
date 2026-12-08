@@ -1,0 +1,15 @@
+Bonjour{% if first_name %} {{ first_name }}{% endif %},
+
+Votre compte Cabas est créé avec l'adresse {{ user.email }}.
+
+Prochaine étape : dites-nous ce que vous aimez, votre budget et votre point de retrait.
+On s'en sert chaque semaine pour vous proposer les bons plats.
+
+Compléter mon profil : {{ onboarding_url }}
+
+À très vite,
+L'équipe Cabas
+
+--
+Vous recevez cet e-mail parce qu'un compte a été créé avec cette adresse sur Cabas.
+Si ce n'est pas vous, ignorez-le simplement.

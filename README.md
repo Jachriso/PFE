@@ -297,7 +297,7 @@ studeat/                ancien projet de recommandation (StudEat), conservé pou
 ## Hors V1, prochaines étapes
 
 - Vrai paiement par carte avec Stripe (Checkout + webhook). Aujourd'hui le paiement est simulé.
-- E-mails : confirmation d'adresse, rappel avant la date limite, commande prête.
+- E-mails : confirmation d'adresse, rappel avant la date limite, commande prête (l'e-mail de bienvenue à l'inscription est déjà en place, voir `backend/.env.example` pour l'envoi réel).
 - Connexion unique vers le back-office depuis l'appli mobile (elle s'authentifie par jeton, sans
   cookie : aujourd'hui la connexion unique ne concerne que le web).
 - Plusieurs prestataires la même semaine (un par zone).

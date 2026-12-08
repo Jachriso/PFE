@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bienvenue sur Cabas</title>
+</head>
+<body style="margin:0;padding:0;background:#fff9f4;color:#2a1a1e;font-family:'Archivo',Arial,Helvetica,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff9f4;">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border:1px solid #eadfd8;border-radius:16px;">
+          <tr>
+            <td style="padding:28px 32px 0 32px;">
+              <p style="margin:0;font-size:26px;font-weight:800;letter-spacing:-0.5px;color:#da6167;">Cabas</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 32px 8px 32px;">
+              <h1 style="margin:0 0 16px 0;font-size:24px;line-height:1.25;font-weight:800;color:#2a1a1e;">
+                Bienvenue{% if first_name %} {{ first_name }}{% endif %} !
+              </h1>
+              <p style="margin:0 0 12px 0;font-size:16px;line-height:1.5;">
+                Votre compte Cabas est créé avec l'adresse <strong>{{ user.email }}</strong>.
+              </p>
+              <p style="margin:0 0 24px 0;font-size:16px;line-height:1.5;">
+                Prochaine étape&nbsp;: dites-nous ce que vous aimez, votre budget et votre point de retrait.
+                On s'en sert chaque semaine pour vous proposer les bons plats.
+              </p>
+              <table role="presentation" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="border-radius:999px;background:#da6167;">
+                    <a href="{{ onboarding_url }}" style="display:inline-block;padding:14px 26px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px;">
+                      Compléter mon profil
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px 32px 28px 32px;">
+              <p style="margin:0;padding:14px 16px;background:#e9eefa;border-radius:12px;font-size:14px;line-height:1.5;color:#2a1a1e;">
+                Le bouton ne marche pas&nbsp;? Copiez ce lien dans votre navigateur&nbsp;:<br>
+                <a href="{{ onboarding_url }}" style="color:#2f4e96;word-break:break-all;">{{ onboarding_url }}</a>
+              </p>
+              <p style="margin:20px 0 0 0;font-size:16px;line-height:1.5;">À très vite,<br>L'équipe Cabas</p>
+            </td>
+          </tr>
+        </table>
+        <p style="max-width:520px;margin:16px auto 0 auto;font-size:12px;line-height:1.5;color:#62545a;">
+          Vous recevez cet e-mail parce qu'un compte a été créé avec cette adresse sur Cabas.
+          Si ce n'est pas vous, ignorez-le simplement.
+        </p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

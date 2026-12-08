@@ -1,6 +1,10 @@
+from unittest import mock
+
+from django.core import mail
 from django.test import Client, TestCase
 from rest_framework.test import APIClient
 
+from accounts.models import User
 from config.testing import make_admin, make_catalogue, make_point
 
 PASSWORD = "un-mot-de-passe-solide-42"
@@ -102,3 +106,36 @@ class SignupAndProfileTests(TestCase):
         self.assertEqual(len(data["diets"]), 5)
         self.assertEqual(data["collection_points"][0]["name"], "Point test")
         self.assertEqual(len(data["tags"]), 5)
+
+
+class WelcomeEmailTests(TestCase):
+    def signup(self, email, url="/_allauth/browser/v1/auth/signup"):
+        with self.captureOnCommitCallbacks(execute=True):
+            return Client().post(url, {"email": email, "password": PASSWORD}, content_type="application/json")
+
+    def test_a_welcome_email_is_sent_at_sign_up(self):
+        response = self.signup("nouvelle@test.fr")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ["nouvelle@test.fr"])
+        self.assertEqual(message.subject, "Bienvenue sur Cabas !")
+        self.assertIn("http://localhost:5173/bienvenue", message.body)
+        html, mimetype = message.alternatives[0]
+        self.assertEqual(mimetype, "text/html")
+        self.assertIn("Compléter mon profil", html)
+
+    def test_mobile_sign_up_sends_it_too(self):
+        self.signup("mobile@test.fr", url="/_allauth/app/v1/auth/signup")
+        self.assertEqual([m.to for m in mail.outbox], [["mobile@test.fr"]])
+
+    def test_no_email_for_accounts_created_by_the_team(self):
+        make_admin()  # createsuperuser, seed_demo, back-office: not a sign-up
+        self.assertEqual(mail.outbox, [])
+
+    def test_a_mail_server_down_does_not_block_the_sign_up(self):
+        with mock.patch("django.core.mail.EmailMultiAlternatives.send", side_effect=OSError("SMTP down")), \
+                self.assertLogs("accounts.emails", level="ERROR"):
+            response = self.signup("malchance@test.fr")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(User.objects.filter(email="malchance@test.fr").exists())
