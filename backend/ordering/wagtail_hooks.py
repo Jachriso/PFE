@@ -22,8 +22,12 @@ from .services import (
     close_due_menus,
     distribution_csv,
     mark_order_cancelled,
+    orders_recap,
+    orders_recap_csv,
     production_csv,
     production_summary,
+    students_recap,
+    students_recap_csv,
 )
 
 LOW_RATING = 3.0
@@ -73,6 +77,7 @@ class DashboardView(WagtailAdminTemplateMixin, TemplateView):
                 "open_issues": Issue.objects.filter(status=Issue.Status.OPEN).select_related("order")[:10],
                 "open_issues_count": Issue.objects.filter(status=Issue.Status.OPEN).count(),
                 "low_rated": low_rated_dishes()[:10],
+                "orders_recap": orders_recap(menu) if menu else [],
             }
         )
         return context
@@ -82,13 +87,44 @@ class DashboardExportView(View):
     def get(self, request, pk):
         menu = get_object_or_404(WeeklyMenu, pk=pk)
         kind = request.GET.get("kind", "production")
-        summary = production_summary(menu)
-        if kind == "distribution":
-            content = distribution_csv(summary, include_email=True)
+        if kind == "commandes":
+            content = orders_recap_csv(menu)
+        elif kind == "distribution":
+            content = distribution_csv(production_summary(menu), include_email=True)
         else:
-            content = production_csv(summary)
+            kind = "production"
+            content = production_csv(production_summary(menu))
         response = HttpResponse(content, content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="cabas_{kind}_{menu.week_start:%Y-%m-%d}.csv"'
+        return response
+
+
+class StudentsRecapView(WagtailAdminTemplateMixin, TemplateView):
+    """All the students who ordered, all weeks together: orders, dishes, paid, cost, difference."""
+
+    template_name = "ordering/admin/students_recap.html"
+    page_title = "Récapitulatif par étudiant"
+    header_icon = "group"
+
+    def get_breadcrumbs_items(self):
+        return self.breadcrumbs_items + [{"url": "", "label": self.page_title}]
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        rows = students_recap()
+        context.update({
+            "rows": rows,
+            "totals": {
+                key: sum(r[key] for r in rows) for key in ("orders", "dishes", "paid", "cost", "margin")
+            },
+        })
+        return context
+
+
+class StudentsRecapExportView(View):
+    def get(self, request):
+        response = HttpResponse(students_recap_csv(), content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = 'attachment; filename="cabas_recap_etudiants.csv"'
         return response
 
 
@@ -97,12 +133,19 @@ def register_dashboard_urls():
     return [
         path("cabas/tableau-de-bord/", DashboardView.as_view(), name="cabas_dashboard"),
         path("cabas/export/<int:pk>/", DashboardExportView.as_view(), name="cabas_export"),
+        path("cabas/etudiants/", StudentsRecapView.as_view(), name="cabas_students_recap"),
+        path("cabas/etudiants/export/", StudentsRecapExportView.as_view(), name="cabas_students_recap_export"),
     ]
 
 
 @hooks.register("register_admin_menu_item")
 def register_dashboard_menu_item():
     return MenuItem("Tableau de bord", reverse("cabas_dashboard"), icon_name="table", order=10)
+
+
+@hooks.register("register_admin_menu_item")
+def register_students_recap_menu_item():
+    return MenuItem("Récap par étudiant", reverse("cabas_students_recap"), icon_name="group", order=11)
 
 
 class WeekSummaryPanel(Component):
@@ -136,7 +179,7 @@ def recompute_order_total(request, instance):
         if instance.status == Order.Status.CANCELLED and (instance.is_paid or not instance.cancel_reason):
             mark_order_cancelled(instance, Order.CancelReason.TEAM)
     if isinstance(instance, WeeklyMenu):
-        # A menu saved without any dish proposes the whole catalogue of its caterer.
+        # A menu saved without any dish gets 8 dishes chosen in rotation (2 meat, 2 fish, 4 vegetarian).
         instance.fill_with_catalogue()
         # A menu cancelled by hand: its orders are cancelled and the paid ones refunded, as at the deadline.
         if instance.status == WeeklyMenu.Status.CANCELLED:
@@ -164,14 +207,15 @@ class OrderViewSet(SnippetViewSet):
     icon = "clipboard-list"
     menu_label = "Commandes"
     list_display = [
-        "__str__", "menu", "collection_point", "dishes", "total",
+        "__str__", "menu", "collection_point", "dishes", "total", "cost_total", "margin",
         "payment_status", "pickup_code", "status", "created_at",
     ]
     list_filter = ["menu", "status", "payment_status", "delivery_mode", "collection_point"]
     search_fields = ["student__email", "student__first_name", "student__last_name", "pickup_code"]
     list_export = [
         "id", "student", "menu", "delivery_mode", "collection_point", "delivery_address", "dishes",
-        "portions", "total", "payment_status", "paid_at", "pickup_code", "status", "cancel_reason", "created_at",
+        "portions", "total", "cost_total", "margin", "payment_status", "paid_at", "pickup_code", "status",
+        "cancel_reason", "created_at",
     ]
     export_filename = "cabas_commandes"
 

@@ -625,10 +625,22 @@ components:
           type: integer
         min_dishes:
           type: integer
+          description: 0 = pas de seuil.
         revenue_total:
           type: string
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Payé par les étudiants.
+        cost_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Payé au traiteur.
+        margin_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Différence pour Cabas (négative = à la charge de Cabas).
         students_count:
           type: integer
         open_issues_count:
@@ -637,7 +649,9 @@ components:
           type: integer
           description: Menus encore en brouillon.
       required:
+      - cost_total
       - dishes_ordered
+      - margin_total
       - menu
       - menus_to_publish
       - min_dishes
@@ -670,7 +684,7 @@ components:
           type: integer
         quantity:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           description: Plats de 5 portions.
         slot:
@@ -689,7 +703,7 @@ components:
           type: integer
         quantity:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           description: Plats de 5 portions.
         slot:
@@ -881,9 +895,9 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          title: Prix du plat de 5 portions (€)
-          description: Prix payé par l'étudiant pour 5 repas. Reprenez ou arrondissez
-            le prix calculé ci-dessous.
+          title: Prix payé au traiteur pour le plat de 5 portions (€)
+          description: Coût réel du plat pour Cabas. Reprenez ou arrondissez le prix
+            calculé ci-dessous. L'étudiant, lui, paie le prix fixe du barème des prix.
         price_per_meal:
           type: string
           format: decimal
@@ -1229,7 +1243,9 @@ components:
           minimum: 0
           format: int64
           title: Seuil (plats minimum)
-          description: En dessous, le menu est annulé à la date limite (commande close_menus).
+          description: '0 = pas de seuil : le menu part toujours chez le traiteur
+            et Cabas paie la différence. Au-dessus de 0, le menu est annulé à la date
+            limite s''il y a moins de plats commandés.'
         dishes_ordered:
           type: integer
           readOnly: true
@@ -1451,9 +1467,10 @@ components:
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
           readOnly: true
+          title: Prix payé par l'étudiant (€)
         quantity:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           title: Plats (de 5 portions)
         slot:
@@ -1622,10 +1639,10 @@ components:
           title: Budget par semaine (€)
         dishes_per_week:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           title: Plats Cabas par semaine
-          description: 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+          description: 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
         delivery_mode:
           $ref: '#/components/schemas/DeliveryModeEnum'
         collection_point:
@@ -1725,16 +1742,26 @@ components:
           type: integer
         min_dishes:
           type: integer
+          description: 0 = pas de seuil.
+        has_threshold:
+          type: boolean
         threshold_reached:
           type: boolean
+        cost_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Montant dû au traiteur pour les plats de la semaine.
         distribution:
           type: array
           items:
             $ref: '#/components/schemas/DistributionGroup'
       required:
+      - cost_total
       - dishes
       - dishes_total
       - distribution
+      - has_threshold
       - home_dishes
       - home_orders
       - home_portions
@@ -1755,6 +1782,7 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
+          description: Prix payé au traiteur pour un plat de 5 portions.
         total_dishes:
           type: integer
         total_portions:
@@ -1906,7 +1934,9 @@ components:
           minimum: 0
           format: int64
           title: Seuil (plats minimum)
-          description: En dessous, le menu est annulé à la date limite (commande close_menus).
+          description: '0 = pas de seuil : le menu part toujours chez le traiteur
+            et Cabas paie la différence. Au-dessus de 0, le menu est annulé à la date
+            limite s''il y a moins de plats commandés.'
         dishes_ordered:
           type: integer
           readOnly: true
@@ -2224,10 +2254,10 @@ components:
           title: Budget par semaine (€)
         dishes_per_week:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           title: Plats Cabas par semaine
-          description: 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+          description: 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
         meals_per_week:
           type: integer
           readOnly: true
@@ -2305,10 +2335,10 @@ components:
           title: Budget par semaine (€)
         dishes_per_week:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           title: Plats Cabas par semaine
-          description: 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+          description: 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
         delivery_mode:
           $ref: '#/components/schemas/DeliveryModeEnum'
         collection_point:
@@ -2430,7 +2460,7 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          description: Prix du plat de 5 portions.
+          description: Prix fixe du plat de 5 portions, le même pour tous les plats.
         price_per_meal:
           type: string
           format: decimal

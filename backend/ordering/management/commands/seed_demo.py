@@ -1,17 +1,17 @@
 """Demo data for Cabas: allergens, tastes, ingredients with their prices, one caterer,
-14 dishes with their recipe (price computed from the ingredients), 4 points relais,
+16 dishes with their recipe (7 meat, 3 fish, 6 vegetarian; price paid to the caterer computed
+from the ingredients, students pay the fixed price of the price scale), 4 points relais,
 3 demo accounts (student, caterer, administrator), paid orders in dishes of 5 portions, ratings
 and the editorial pages.
 
-6 weekly menus of 10 recipes each, 7 days apart, all with the rule "orders close 7 days before
-the first pickup day" (see MENU_PLANS):
-  - 2 past menus, picked up and rated;
-  - 1 past menu cancelled because the threshold was not reached (orders refunded);
+6 weekly menus of 8 to 10 recipes, 7 days apart, all with the rule "orders close 7 days before
+the first pickup day" (see MENU_PLANS). No threshold (min_dishes = 0): every menu is cooked.
+  - 3 past menus, picked up and rated;
   - 1 confirmed menu, picked up in the next days: the caterer can mark dishes ready / handed over;
   - 1 open menu with 3 pickup days: the student can order;
-  - 1 draft.
-The confirmed and cancelled menus are produced by the real rules (services.close_menu), the
-payments by services.pay_order_demo.
+  - 1 draft, filled by the rotation rule (2 meat, 2 fish, 4 vegetarian not offered lately).
+The confirmed menus are produced by the real rules (services.close_menu), the payments by
+services.pay_order_demo.
 
 The ingredient prices are ESTIMATES of professional (Metro) prices, to replace with real
 price checks (back-office > Catalogue > Ingrédients, or `manage.py import_ingredients`).
@@ -118,6 +118,12 @@ DISHES = [
     ("Petit salé aux lentilles", "Lentilles vertes mijotées, palette et saucisse fumée.", 400, 650, 34,
      {PORK}, ["sulfites", "celeri"], ["legumineuses", "francaise", "reconfortant"],
      "Lentilles vertes, palette de porc, saucisse fumée, carottes, oignons.", "3 min au micro-ondes"),
+    ("Pâtes au thon et à la tomate", "Penne, thon et sauce tomate aux olives et câpres.", 400, 590, 30,
+     {HALAL}, ["gluten", "poisson"], ["pates", "poisson", "italienne"],
+     "Penne, thon, tomates, oignons, olives, câpres, huile d'olive.", "3 min au micro-ondes"),
+    ("Colin à la crème, riz et carottes", "Filet de colin, sauce crème citronnée, riz et carottes.", 400, 540, 28,
+     {HALAL}, ["poisson", "lait"], ["riz", "poisson", "francaise", "leger"],
+     "Colin d'Alaska, crème fraîche, riz, carottes, citron, aneth.", "2 min 30 au micro-ondes"),
 ]
 
 # Ingredients as the caterer buys them: name, pack, quantity, unit, price HT (€), keeps after opening.
@@ -162,6 +168,9 @@ INGREDIENTS = [
     ("Sauce soja", "bouteille 1 L", 1000, ML, "3.50", True),
     ("Huile d'olive", "bidon 5 L", 5000, ML, "32.00", True),
     ("Huile de tournesol", "bidon 5 L", 5000, ML, "9.50", True),
+    ("Thon au naturel", "boîte 1,7 kg (1,4 kg égoutté)", 1400, G, "16.50", False),
+    ("Colin d'Alaska surgelé", "carton 5 kg (filets)", 5000, G, "38.00", True),
+    ("Crème fraîche épaisse", "seau 1 L", 1000, ML, "3.90", False),
     ("Épices et aromates", "forfait par portion", 100, PORTION, "5.00", True),
 ]
 
@@ -200,6 +209,10 @@ RECIPES = {
                                    ("Épices et aromates", 1)],
     "Petit salé aux lentilles": [("Lentilles vertes", 90), ("Palette de porc et saucisse fumée", 120), ("Carottes", 50),
                                  ("Oignons", 30)],
+    "Pâtes au thon et à la tomate": [("Pâtes penne", 110), ("Thon au naturel", 80), ("Tomates concassées", 120),
+                                     ("Oignons", 30), ("Huile d'olive", 8), ("Épices et aromates", 1)],
+    "Colin à la crème, riz et carottes": [("Colin d'Alaska surgelé", 120), ("Crème fraîche épaisse", 40),
+                                          ("Riz basmati", 90), ("Carottes", 80), ("Épices et aromates", 1)],
 }
 
 # Points relais: name, kind, address, postal code, city, lat, lng, hours, instructions, fridge
@@ -215,24 +228,30 @@ POINTS = [
      "2.363700", "Jours de retrait, 12h – 14h", "Local de l'association étudiante, bâtiment A.", True),
 ]
 
-# The 6 menus of the demo. Each one proposes 10 of the 14 recipes of the catalogue (at least one
-# vegetarian): key, first pickup day (days from today), other pickup days (days after the first),
-# recipes left out that week.
+# The 6 menus of the demo: key, first pickup day (days from today), other pickup days (days after
+# the first), dishes of the week (8 to 10, at least 4 vegetarian). The draft is left empty: it is
+# filled by the rotation rule (WeeklyMenu.rotation_dishes), like a menu saved empty in the back-office.
 MENU_PLANS = [
-    ("past2", -18, [3], {"Brandade de cabillaud", "Lasagnes ricotta-épinards", "Nouilles sautées au poulet",
-                         "Petit salé aux lentilles"}),
-    ("cancelled", -11, [3], {"Pâtes bolognaise", "Poulet basquaise, riz", "Hachis parmentier",
-                             "Tajine de légumes, semoule"}),
-    ("past1", -4, [3], {"Gratin de pâtes aux légumes", "Dal de lentilles corail, riz", "Hachis parmentier",
-                        "Petit salé aux lentilles"}),
-    ("confirmed", 3, [3], {"Chili sin carne, riz", "Curry de pois chiches et épinards, semoule",
-                           "Brandade de cabillaud", "Petit salé aux lentilles"}),
-    ("open", 10, [2, 4], {"Pâtes bolognaise", "Mafé de poulet, riz", "Nouilles sautées au poulet",
-                          "Gratin de pâtes aux légumes"}),
-    ("draft", 17, [3], {"Curry de poulet, riz basmati", "Chili sin carne, riz", "Dal de lentilles corail, riz",
-                        "Lasagnes ricotta-épinards"}),
+    ("past3", -18, [3], ["Curry de poulet, riz basmati", "Pâtes bolognaise", "Brandade de cabillaud",
+                         "Pâtes au thon et à la tomate", "Chili sin carne, riz", "Dal de lentilles corail, riz",
+                         "Tajine de légumes, semoule", "Gratin de pâtes aux légumes"]),
+    ("past2", -11, [3], ["Hachis parmentier", "Nouilles sautées au poulet", "Colin à la crème, riz et carottes",
+                         "Brandade de cabillaud", "Dal de lentilles corail, riz", "Chili sin carne, riz",
+                         "Lasagnes ricotta-épinards", "Curry de pois chiches et épinards, semoule"]),
+    ("past1", -4, [3], ["Mafé de poulet, riz", "Petit salé aux lentilles", "Colin à la crème, riz et carottes",
+                        "Pâtes au thon et à la tomate", "Curry de pois chiches et épinards, semoule",
+                        "Lasagnes ricotta-épinards", "Tajine de légumes, semoule", "Gratin de pâtes aux légumes"]),
+    ("confirmed", 3, [3], ["Poulet basquaise, riz", "Pâtes bolognaise", "Brandade de cabillaud",
+                           "Colin à la crème, riz et carottes", "Lasagnes ricotta-épinards", "Chili sin carne, riz",
+                           "Dal de lentilles corail, riz", "Tajine de légumes, semoule",
+                           "Curry de pois chiches et épinards, semoule"]),
+    ("open", 10, [2, 4], ["Curry de poulet, riz basmati", "Hachis parmentier", "Nouilles sautées au poulet",
+                          "Pâtes au thon et à la tomate", "Colin à la crème, riz et carottes",
+                          "Gratin de pâtes aux légumes", "Dal de lentilles corail, riz",
+                          "Curry de pois chiches et épinards, semoule", "Chili sin carne, riz",
+                          "Lasagnes ricotta-épinards"]),
+    ("draft", 17, [3], []),
 ]
-OPEN_MENU_CAPS = {"Brandade de cabillaud": 3}  # capacity of the caterer, in dishes
 
 FIRST_NAMES = ["Inès", "Lucas", "Yasmine", "Hugo", "Chloé", "Mamadou", "Léa", "Nathan", "Sarah", "Adam",
                "Manon", "Rayan", "Emma", "Théo", "Aïcha", "Louis", "Jade", "Karim", "Zoé", "Enzo",
@@ -245,22 +264,22 @@ PAGES = [
     ("À propos de Cabas", "a-propos",
      "Cabas aide les étudiants à manger des repas complets toute la semaine, sans cuisiner, pour moins de 200 € par mois.",
      "<p>Cabas est né d'un constat de notre questionnaire : la moitié des étudiants interrogés sautent des repas au moins un jour par mois, d'abord par manque de temps et de fatigue, ensuite par manque d'argent.</p>"
-     "<p>Chaque semaine, un traiteur partenaire propose une dizaine de plats, avec ou sans viande. Vous choisissez un ou deux plats de 5 portions, soit 5 ou 10 repas. Les commandes de tous les étudiants sont regroupées et le traiteur cuisine en grande quantité : c'est ce qui permet des prix bas. Il dépose les plats dans un point relais (résidence Crous, maison étudiante), où vous les récupérez.</p>"
+     "<p>Chaque semaine, un traiteur partenaire propose 8 à 10 plats (viande, poisson, végétarien), qui changent d'une semaine à l'autre. Vous choisissez jusqu'à trois plats de 5 portions, soit 5, 10 ou 15 repas, au même prix fixe. Les commandes de tous les étudiants sont regroupées et le traiteur cuisine en grande quantité : c'est ce qui permet des prix bas. Il dépose les plats dans un point relais (résidence Crous, maison étudiante), où vous les récupérez.</p>"
      "<p>Cabas est un projet de fin d'études d'élèves ingénieurs de l'ECE Paris (2026-2027).</p>"),
     ("Comment ça marche ?", "comment-ca-marche",
      "Quatre étapes, cinq minutes par semaine.",
      "<ol><li><b>Créez votre profil</b> : régime, allergies, goûts et point relais.</li>"
-     "<li><b>Choisissez vos plats</b> : 2 plats maximum de 5 portions, classés selon vos goûts. Ceux qui ne conviennent pas à votre régime ou à vos allergies sont écartés. Vous choisissez un jour de retrait pour chaque plat.</li>"
-     "<li><b>Payez avant la date limite</b>, 7 jours avant le premier retrait. Vous pouvez annuler jusque-là : vous êtes remboursé. Le traiteur cuisine si au moins 4 plats sont commandés ; sinon la commande est annulée et remboursée.</li>"
+     "<li><b>Choisissez vos plats</b> : 3 plats maximum de 5 portions, au même prix fixe, classés selon vos goûts. Ceux qui ne conviennent pas à votre régime ou à vos allergies sont écartés. Vous choisissez un jour de retrait pour chaque plat.</li>"
+     "<li><b>Payez avant la date limite</b>, 7 jours avant le premier retrait. Vous pouvez annuler jusque-là : vous êtes remboursé.</li>"
      "<li><b>Récupérez vos plats</b> au point relais avec votre code de retrait, le jour choisi. Un plat se conserve 3 jours au réfrigérateur. Notez-les : vos notes améliorent les recommandations.</li></ol>"),
     ("Questions fréquentes", "faq",
      "Les réponses aux questions que l'on nous pose le plus.",
-     "<h3>Combien ça coûte ?</h3><p>Chaque plat a son prix, calculé à partir de ses ingrédients et du temps du traiteur : environ 2,60 à 3,90 € le repas, soit 13 à 20 € le plat de 5 portions. Avec 2 plats par semaine, le mois reste sous 200 €.</p>"
+     "<h3>Combien ça coûte ?</h3><p>Tous les plats ont le même prix fixe, affiché sur la page de la semaine (15 € le plat de 5 portions dans cette démonstration, soit 3 € le repas). Le coût réel varie d'un plat à l'autre selon ses ingrédients : Cabas paie la différence au traiteur.</p>"
      "<h3>Et si j'ai une allergie ?</h3><p>Déclarez-la dans votre profil : les plats qui contiennent cet allergène ne vous sont plus proposés et ne peuvent pas être commandés. Les 14 allergènes réglementaires sont indiqués sur chaque plat.</p>"
      "<h3>Combien de temps se conservent les plats ?</h3><p>Trois jours au réfrigérateur (0 à 4 °C). C'est pourquoi le traiteur propose 2 ou 3 jours de retrait : vous choisissez le jour de chaque plat.</p>"
      "<h3>Comment payer ?</h3><p>Par carte, au moment de commander. Cette version est une démonstration : le paiement est simulé, aucune somme n'est débitée et aucun numéro de carte n'est enregistré.</p>"
      "<h3>Je peux annuler ?</h3><p>Oui, jusqu'à la date limite de commande : la commande est remboursée. Une commande payée ne se modifie pas : annulez-la puis recommandez.</p>"
-     "<h3>Et si trop peu d'étudiants commandent ?</h3><p>En dessous de 4 plats commandés à la date limite, le traiteur ne cuisine pas : votre commande est annulée et remboursée.</p>"),
+     "<h3>Et si peu d'étudiants commandent ?</h3><p>Votre commande est préparée quand même : il n'y a pas de minimum de commandes.</p>"),
     ("Mentions légales", "mentions-legales",
      "Projet étudiant, version de démonstration.",
      "<p>Cabas est un projet de fin d'études. Cette version de démonstration ne vend aucun repas : les traiteurs, points relais, prix et comptes présents sont fictifs.</p>"
@@ -309,7 +328,7 @@ class Command(BaseCommand):
         synthetic = self.create_synthetic_students(points, tags, allergens)
 
         menus = self.create_menus(provider, dishes, points)
-        past2, cancelled, past1 = menus["past2"], menus["cancelled"], menus["past1"]
+        past3, past2, past1 = menus["past3"], menus["past2"], menus["past1"]
         confirmed, current = menus["confirmed"], menus["open"]
 
         def demo_order(menu, first, second=None):
@@ -318,21 +337,19 @@ class Command(BaseCommand):
             lines = [(items[first], 1, 1)] + ([(items[second], 1, 2)] if second else [])
             return self.create_order(student, menu, lines)
 
-        # Two past weeks: threshold reached, dishes handed over (the demo student rates some below).
-        self.fill_week(past2, synthetic[:18])
-        demo_order(past2, "Curry de poulet, riz basmati", "Chili sin carne, riz")
+        # Three past weeks: dishes handed over (the demo student rates some below). No threshold:
+        # even the small week (2 orders) is cooked, Cabas pays the difference to the caterer.
+        self.fill_week(past3, synthetic[:18])
+        demo_order(past3, "Curry de poulet, riz basmati", "Chili sin carne, riz")
+        self.deliver(past3)
+        demo_order(past2, "Dal de lentilles corail, riz")
+        self.fill_week(past2, synthetic[:1])
         self.deliver(past2)
         self.fill_week(past1, synthetic[4:])
         demo_order(past1, "Mafé de poulet, riz", "Curry de pois chiches et épinards, semoule")
         self.deliver(past1)
 
-        # A week with too few orders (2 dishes for a threshold of 4): cancelled and refunded.
-        demo_order(cancelled, "Dal de lentilles corail, riz")
-        other_item = cancelled.items.select_related("dish").get(dish__name="Chili sin carne, riz")
-        self.create_order(synthetic[0], cancelled, [(other_item, 1, 1)])
-        close_menu(cancelled)
-
-        # The week being prepared: threshold reached, the caterer has dishes to mark ready / handed over.
+        # The week being prepared: the caterer has dishes to mark ready / handed over.
         self.fill_week(confirmed, synthetic[2:14])
         demo_order(confirmed, "Poulet basquaise, riz", "Lasagnes ricotta-épinards")
         close_menu(confirmed)
@@ -345,16 +362,17 @@ class Command(BaseCommand):
         self.create_pages()
 
         prices = sorted(d.price for d in dishes)
+        student_price = PricingSettings.student_price()
         self.stdout.write(self.style.SUCCESS("Données de démo créées."))
         self.stdout.write(
             f"  Administrateur : {admin.email}  ·  Prestataire : {provider_user.email}  ·  Étudiant : {student.email}\n"
             f"  Mot de passe des trois comptes : {password}\n"
             f"  Menu ouvert : {current} (commandes jusqu'au {timezone.localtime(current.order_deadline):%d/%m à %Hh%M}, "
-            f"premier retrait le {current.delivery_date:%d/%m}, {current.dishes_ordered()} plats commandés pour un "
-            f"seuil de {current.min_dishes})\n"
+            f"premier retrait le {current.delivery_date:%d/%m}, {current.dishes_ordered()} plats commandés, "
+            f"{current.items.count()} plats au choix)\n"
             f"  Menu confirmé, à préparer : {confirmed} (retraits à partir du {confirmed.delivery_date:%d/%m})\n"
-            f"  Menu annulé faute de seuil : {cancelled} (commandes remboursées)\n"
-            f"  Prix des plats de 5 portions calculés depuis les ingrédients : de {prices[0]} € à {prices[-1]} €"
+            f"  Prix fixe pour l'étudiant : {student_price} € le plat de 5 portions\n"
+            f"  Prix payés au traiteur, calculés depuis les ingrédients : de {prices[0]} € à {prices[-1]} €"
         )
 
     # --- helpers -----------------------------------------------------------------------------
@@ -395,6 +413,7 @@ class Command(BaseCommand):
                     allergen_codes, tag_slugs, ingredients_text, reheating):
         dish = Dish.objects.create(
             provider=provider, name=name, description=description, price=Decimal("15.00"), portion_grams=grams,
+            category=Dish.Category.FISH if "poisson" in tag_slugs else Dish.Category.MEAT,
             calories_kcal=kcal, proteins_g=Decimal(proteins), ingredients=ingredients_text, reheating=reheating,
             is_vegetarian=V in flags or VG in flags, is_vegan=VG in flags, contains_pork=PORK in flags,
             is_halal=HALAL in flags, shelf_life_days=3,
@@ -406,7 +425,8 @@ class Command(BaseCommand):
                 dish=dish, ingredient=ingredients[ingredient_name], quantity_per_portion=Decimal(quantity)
             )
         dish.refresh_costs()
-        # Price paid by the student = price computed from the recipe (the team may round it in the back-office).
+        # Price paid to the caterer = price computed from the recipe (the team may round it in the back-office).
+        # The student pays the fixed price of the price scale, the same for every dish.
         dish.price = dish.computed_price
         Dish.objects.filter(pk=dish.pk).update(price=dish.price)
         return dish
@@ -439,7 +459,7 @@ class Command(BaseCommand):
             self.create_profile(
                 user, school=rng.choice(SCHOOLS), diet=diets[i], liked=rng.sample(tag_slugs, 3),
                 point=points[i % len(points)], tags=tags, allergen_list=allergen_list,
-                budget=str(rng.choice([25, 35, 40, 45, 50])), dishes=rng.choice([1, 2, 2]),
+                budget=str(rng.choice([25, 35, 40, 45, 50])), dishes=rng.choice([1, 2, 2, 3]),
             )
             users.append(user)
         return users
@@ -451,9 +471,8 @@ class Command(BaseCommand):
         handle() then closes the past ones with the real rules."""
         today = timezone.localdate()
         by_name = {d.name: d for d in dishes}
-        names = [d.name for d in sorted(dishes, key=lambda d: d.price)]  # cheapest first
         menus = {}
-        for key, first_in_days, next_days, left_out in MENU_PLANS:
+        for key, first_in_days, next_days, plan_dishes in MENU_PLANS:
             first = today + timedelta(days=first_in_days)
             others = [first + timedelta(days=n) for n in next_days]
             deadline_day = first - timedelta(days=ORDER_LEAD_DAYS)
@@ -472,9 +491,10 @@ class Command(BaseCommand):
             )
             menu.collection_points.set(points)
             menu.save()
-            caps = OPEN_MENU_CAPS if key == "open" else {}
-            for position, name in enumerate(n for n in names if n not in left_out):
-                MenuItem.objects.create(menu=menu, dish=by_name[name], sort_order=position, max_dishes=caps.get(name))
+            for position, name in enumerate(plan_dishes):
+                MenuItem.objects.create(menu=menu, dish=by_name[name], sort_order=position)
+            if not plan_dishes:
+                menu.fill_with_catalogue()  # rotation: 2 meat, 2 fish, 4 vegetarian not offered lately
             if key != "draft":
                 assert menu.menu_problems() == [], menu.menu_problems()  # the demo follows the back-office rules
             menus[key] = menu
@@ -493,7 +513,9 @@ class Command(BaseCommand):
             and (i.max_dishes is None or i.remaining_dishes() > 0)
         ]
         self.rng.shuffle(items)
-        days = sorted(self.rng.sample([slot["number"] for slot in menu.slots], k=profile.dishes_per_week))
+        slots = [slot["number"] for slot in menu.slots]
+        self.rng.shuffle(slots)
+        days = sorted(slots[n % len(slots)] for n in range(profile.dishes_per_week))
         lines, budget = [], profile.weekly_budget
         for index, day in enumerate(days):
             affordable = [i for i in items if i.unit_price <= budget]

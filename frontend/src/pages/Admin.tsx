@@ -13,6 +13,8 @@ const SHORTCUTS = [
   { label: "Traiteurs", path: "snippets/catalogue/provider/" },
   { label: "Points relais", path: "snippets/ordering/collectionpoint/" },
   { label: "Signalements", path: "snippets/ordering/issue/" },
+  { label: "Récap par étudiant", path: "cabas/etudiants/" },
+  { label: "Prix fixe", path: "snippets/catalogue/pricingsettings/" },
 ];
 
 /**
@@ -52,9 +54,23 @@ export default function AdminPage() {
 
       <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat value={data.orders_count} label={`commande${data.orders_count > 1 ? "s" : ""} · ${euros(data.revenue_total)}`} />
-        <Stat value={`${data.dishes_ordered} / ${data.min_dishes}`} label={reached ? "plats · seuil atteint" : "plats · seuil non atteint"} />
+        {data.min_dishes > 0 ? (
+          <Stat value={`${data.dishes_ordered} / ${data.min_dishes}`} label={reached ? "plats · seuil atteint" : "plats · seuil non atteint"} />
+        ) : (
+          <Stat value={data.dishes_ordered} label={`plat${data.dishes_ordered > 1 ? "s" : ""} commandé${data.dishes_ordered > 1 ? "s" : ""}`} />
+        )}
         <Stat value={data.students_count} label={`étudiant${data.students_count > 1 ? "s" : ""}`} />
         <Stat value={data.open_issues_count} label="à traiter" />
+      </div>
+
+      {/* The money of the week: fixed price paid by the students vs real cost paid to the caterer. */}
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Stat value={euros(data.revenue_total)} label="payé par les étudiants" />
+        <Stat value={euros(data.cost_total)} label="à payer au traiteur" />
+        <Stat
+          value={euros(data.margin_total)}
+          label={Number(data.margin_total) < 0 ? "différence à la charge de Cabas" : "différence gagnée par Cabas"}
+        />
       </div>
 
       <div className="mt-8 flex flex-col gap-4">

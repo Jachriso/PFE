@@ -25,7 +25,7 @@ import { compactDay, deadline, euros, longDay, plural, shortDay, timeLeft, toNum
 import { cn } from "@/lib/utils";
 
 /** A student orders whole dishes of 5 portions, 2 at most a week. */
-const MAX_DISHES = 2;
+const MAX_DISHES = 3;
 const PORTIONS_PER_DISH = 5;
 /** A dish keeps 3 days in the fridge: reminded when the pickup day is chosen. */
 const FRIDGE_DAYS = 3;
@@ -157,7 +157,7 @@ function ClosedWeek({ menu, order }: { menu: Menu; order: Order | null }) {
       <div className="mt-8 flex flex-col gap-5">
         {menu.status === "cancelled" ? (
           <Notice tone="rouge" title="Menu annulé">
-            Moins de {menu.min_dishes ?? 4} plats commandés : le traiteur ne cuisine pas. Les commandes sont remboursées.
+            Cette semaine est annulée. Les commandes sont remboursées.
           </Notice>
         ) : order ? (
           <Card className="flex flex-col gap-4">
@@ -316,23 +316,30 @@ function OrderFlow({ week, menu, profile }: { week: Week; menu: Menu; profile: P
   if (step === "choose") {
     const compatible = items.filter((item) => item.compatible);
     const excluded = items.filter((item) => !item.compatible);
-    const reached = menu.dishes_ordered >= (menu.min_dishes ?? 4);
+    // 0 = no threshold (default): every week is cooked, Cabas pays the difference to the caterer.
+    const threshold = menu.min_dishes ?? 0;
+    const reached = menu.dishes_ordered >= threshold;
+    const price = items[0]?.unit_price;
     return (
       <Page wide className="pb-44">
         <Steps current="choose" />
-        <PageTitle intro={`${plural(items.length, "recette")} du traiteur ${menu.provider_name}. Un plat = ${PORTIONS_PER_DISH} repas.`}>
+        <PageTitle
+          intro={`${plural(items.length, "recette")} du traiteur ${menu.provider_name}. Un plat = ${PORTIONS_PER_DISH} repas${
+            price ? `, ${euros(price)} quel que soit le plat` : ""
+          }.`}
+        >
           Ma semaine
         </PageTitle>
         <ActiveOrders />
         <div className="mt-6 flex flex-col gap-4">
           <MenuDates menu={menu} />
-          <p className="text-sm text-encre-douce">
-            <span className="tabular font-semibold text-encre">{plural(menu.dishes_ordered, "plat")}</span>{" "}
-            {menu.dishes_ordered > 1 ? "commandés" : "commandé"} cette semaine.{" "}
-            {reached
-              ? "Le traiteur cuisine."
-              : `Le traiteur cuisine à partir de ${menu.min_dishes ?? 4} ; sinon vous êtes remboursé.`}
-          </p>
+          {threshold > 0 && (
+            <p className="text-sm text-encre-douce">
+              <span className="tabular font-semibold text-encre">{plural(menu.dishes_ordered, "plat")}</span>{" "}
+              {menu.dishes_ordered > 1 ? "commandés" : "commandé"} cette semaine.{" "}
+              {reached ? "Le traiteur cuisine." : `Le traiteur cuisine à partir de ${threshold} ; sinon vous êtes remboursé.`}
+            </p>
+          )}
           {menu.notes && <p className="text-encre-douce">{menu.notes}</p>}
           {week.suggested_basket.length > 0 && dishes === 0 && (
             <Button variant="secondary" className="self-start" onClick={() => setCart(cartFromLines(week.suggested_basket).slice(0, MAX_DISHES))}>

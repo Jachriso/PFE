@@ -150,6 +150,7 @@ def place_order(
             dish=item.dish,
             dish_name=item.dish.name,
             unit_price=item.unit_price,
+            cost_price=item.cost_price,
             quantity=quantity,
             slot=slot,
         )
@@ -372,7 +373,7 @@ def production_summary(menu: WeeklyMenu) -> dict:
 
     dishes: dict[int, dict] = {}
     for item in menu.items.select_related("dish"):
-        dishes[item.dish_id] = dish_row(item.dish_id, item.dish.name, item.unit_price)
+        dishes[item.dish_id] = dish_row(item.dish_id, item.dish.name, item.cost_price)  # price paid to the caterer
 
     groups: dict[int | None, list] = defaultdict(list)  # key: collection point id, None = home
     for order in orders:
@@ -380,7 +381,7 @@ def production_summary(menu: WeeklyMenu) -> dict:
         for line in order.lines.all():
             row = dishes.get(line.dish_id)
             if row is None:
-                row = dishes[line.dish_id] = dish_row(line.dish_id, line.dish_name, line.unit_price)
+                row = dishes[line.dish_id] = dish_row(line.dish_id, line.dish_name, line.cost_price)
             row["total_dishes"] += line.quantity
             row["total_portions"] += line.portions
             row[f"slot_{line.slot}"] += line.quantity
@@ -430,8 +431,11 @@ def production_summary(menu: WeeklyMenu) -> dict:
         "dishes_total": sum(d["total_dishes"] for d in dish_rows),
         "portions_total": sum(d["total_portions"] for d in dish_rows),
         "min_dishes": menu.min_dishes,
+        "has_threshold": menu.has_threshold,
         "threshold_reached": sum(d["total_dishes"] for d in dish_rows) >= menu.min_dishes,
         "revenue_total": sum((o.total for o in orders), Decimal("0")),
+        "cost_total": sum((o.cost_total for o in orders), Decimal("0")),
+        "margin_total": sum((o.margin for o in orders), Decimal("0")),
         "distribution": [
             {"group": p.name, "orders": groups[p.id]} for p in point_list if groups.get(p.id)
         ] + ([{"group": HOME_LABEL, "orders": groups[None]}] if groups.get(None) else []),
@@ -451,7 +455,7 @@ def production_csv(summary: dict) -> str:
     point_names = [p["name"] for p in summary["points"]]
     # One column per pickup day of the menu: 2, or 3 when the menu has a third day.
     days = [1, 2, 3] if summary["menu"].third_delivery_date else [1, 2]
-    rows = [["Plat", "Prix du plat (€)", "Plats", "Portions", *[f"Créneau {n}" for n in days], *point_names, HOME_LABEL]]
+    rows = [["Plat", "Prix payé au traiteur (€)", "Plats", "Portions", *[f"Créneau {n}" for n in days], *point_names, HOME_LABEL]]
     for d in summary["dishes"]:
         if d["total_dishes"]:
             rows.append(
@@ -478,6 +482,105 @@ def distribution_csv(summary: dict, include_email: bool = False) -> str:
             if include_email:
                 row.insert(3, o["email"])
             rows.append(row)
+    return _csv_response_text(rows)
+
+
+# --- Team: recap of the orders and of the money ------------------------------------------------------
+
+
+def _money(value) -> str:
+    return f"{value:.2f}".replace(".", ",")
+
+
+def orders_recap(menu: WeeklyMenu) -> list[dict]:
+    """One row per order of the week: who, which caterer, where and when, what the student paid,
+    what the dishes cost (paid to the caterer) and the difference for Cabas."""
+    orders = (
+        Order.objects.filter(menu=menu)
+        .select_related("student", "student__student_profile", "collection_point", "menu__provider")
+        .prefetch_related("lines")
+        .order_by("status", "collection_point__name", "student__last_name", "student__email")
+    )
+    rows = []
+    for order in orders:
+        lines = list(order.lines.all())
+        days = sorted({line.slot for line in lines})
+        profile = getattr(order.student, "student_profile", None)
+        rows.append(
+            {
+                "order": order,
+                "order_id": order.id,
+                "status": order.get_status_display(),
+                "student": order.student.get_full_name() or order.student.email,
+                "email": order.student.email,
+                "school": profile.school if profile else "",
+                "provider": menu.provider.name,
+                "point": order.collection_point.name if order.collection_point else HOME_LABEL,
+                "pickup_dates": ", ".join(f"{menu.slot_date(n):%d/%m}" for n in days),
+                "content": ", ".join(
+                    f"{line.quantity} × {line.dish_name} ({menu.slot_date(line.slot):%d/%m})" for line in lines
+                ),
+                "dishes": order.dishes,
+                "paid": order.total,
+                "payment_status": order.get_payment_status_display(),
+                "cost": order.cost_total,
+                "margin": order.margin,
+            }
+        )
+    return rows
+
+
+def orders_recap_csv(menu: WeeklyMenu) -> str:
+    rows = [["Commande", "Statut", "Étudiant", "E-mail", "École", "Traiteur", "Point relais", "Jours de retrait",
+             "Plats commandés", "Nombre de plats", "Payé par l'étudiant (€)", "Paiement", "Payé au traiteur (€)",
+             "Différence pour Cabas (€)"]]
+    for r in orders_recap(menu):
+        rows.append([r["order_id"], r["status"], r["student"], r["email"], r["school"], r["provider"], r["point"],
+                     r["pickup_dates"], r["content"], r["dishes"], _money(r["paid"]), r["payment_status"],
+                     _money(r["cost"]), _money(r["margin"])])
+    confirmed = [r for r in orders_recap(menu) if r["order"].status == Order.Status.CONFIRMED]
+    rows.append(["TOTAL (commandes actives)", "", "", "", "", "", "", "", "", sum(r["dishes"] for r in confirmed),
+                 _money(sum((r["paid"] for r in confirmed), Decimal("0"))), "",
+                 _money(sum((r["cost"] for r in confirmed), Decimal("0"))),
+                 _money(sum((r["margin"] for r in confirmed), Decimal("0")))])
+    return _csv_response_text(rows)
+
+
+def students_recap() -> list[dict]:
+    """One row per student who ordered: active orders of all weeks, what they paid and cost."""
+    by_student: dict[int, dict] = {}
+    orders = (
+        Order.objects.filter(status=Order.Status.CONFIRMED)
+        .select_related("student", "student__student_profile", "menu")
+        .prefetch_related("lines")
+        .order_by("menu__week_start")
+    )
+    for order in orders:
+        student = order.student
+        profile = getattr(student, "student_profile", None)
+        row = by_student.setdefault(student.id, {
+            "student": student.get_full_name() or student.email,
+            "email": student.email,
+            "school": profile.school if profile else "",
+            "orders": 0, "dishes": 0,
+            "paid": Decimal("0"), "cost": Decimal("0"), "margin": Decimal("0"),
+            "last_week": None,
+        })
+        row["orders"] += 1
+        row["dishes"] += order.dishes
+        row["paid"] += order.total
+        row["cost"] += order.cost_total
+        row["margin"] += order.margin
+        row["last_week"] = order.menu.week_start
+    return sorted(by_student.values(), key=lambda r: (-r["dishes"], r["student"]))
+
+
+def students_recap_csv() -> str:
+    rows = [["Étudiant", "E-mail", "École", "Commandes", "Plats", "Payé par l'étudiant (€)",
+             "Payé au traiteur (€)", "Différence pour Cabas (€)", "Dernière semaine commandée"]]
+    for r in students_recap():
+        rows.append([r["student"], r["email"], r["school"], r["orders"], r["dishes"], _money(r["paid"]),
+                     _money(r["cost"]), _money(r["margin"]), f"{r['last_week']:%d/%m/%Y}" if r["last_week"] else ""])
     return _csv_response_text(rows)
 
 
@@ -583,6 +686,8 @@ def admin_summary() -> dict:
         "dishes_ordered": menu.dishes_ordered() if menu else 0,
         "min_dishes": menu.min_dishes if menu else 0,
         "revenue_total": orders.aggregate(total=Sum("total"))["total"] or Decimal("0"),
+        "cost_total": sum((o.cost_total for o in orders.prefetch_related("lines")), Decimal("0")),
+        "margin_total": sum((o.margin for o in orders.prefetch_related("lines")), Decimal("0")),
         "students_count": students_count(),
         "open_issues_count": Issue.objects.filter(status=Issue.Status.OPEN).count(),
         "menus_to_publish": WeeklyMenu.objects.filter(status=WeeklyMenu.Status.DRAFT).count(),

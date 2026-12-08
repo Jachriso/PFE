@@ -24,7 +24,7 @@ Trois profils. Chacun a sa page d'accueil et ses onglets. Le blocage est fait pa
 
 - Compte : inscription, connexion, mot de passe oublié.
 - Profil rempli une fois : régime, allergies (les 14 allergènes réglementaires), goûts, point relais.
-- « Ma semaine » : une dizaine de plats classés pour lui, allergènes affichés sur chaque plat.
+- « Ma semaine » : 8 à 10 plats classés pour lui, au même prix fixe, allergènes affichés sur chaque plat.
   Les plats incompatibles avec son régime ou ses allergies ne peuvent pas être commandés.
 - Commande en 3 écrans : choisir ses plats, choisir un jour de retrait par plat et le point relais,
   payer.
@@ -42,8 +42,11 @@ Trois profils. Chacun a sa page d'accueil et ses onglets. Le blocage est fait pa
 
 - Une seule connexion : la session de l'appli ouvre le back-office. Lien « Retour au site » dans
   le back-office.
-- Tableau de bord : 4 chiffres clés (commandes, plats et seuil, montant, signalements), production
-  par jour de retrait, liste de remise.
+- Tableau de bord de la semaine : commandes, plats, payé par les étudiants, payé au traiteur,
+  différence pour Cabas ; production par jour de retrait ; tableau « Commandes et argent » (étudiant,
+  traiteur, point relais, jours de retrait, payé, coût, différence) ; liste de remise ; exports CSV
+  (production, remise, commandes et argent).
+- Récapitulatif par étudiant (toutes les semaines), avec export CSV.
 - Gestion des comptes, menus, plats, allergènes, traiteurs, points relais, commandes, signalements.
 - Pages éditoriales (À propos, FAQ, mentions légales).
 
@@ -51,12 +54,14 @@ Trois profils. Chacun a sa page d'accueil et ses onglets. Le blocage est fait pa
 
 | Règle | Détail |
 |---|---|
-| Plats | Une dizaine par menu. **2 plats maximum** par étudiant, 5 portions par plat. |
+| Carte | **8 à 10 plats par menu**, dont au moins 4 végétariens. Un menu enregistré sans plat est rempli tout seul par roulement : 2 viande, 2 poisson, 4 végétariens, en commençant par ceux qui n'ont pas été proposés depuis le plus longtemps. |
+| Plats | **3 plats maximum** par étudiant (15 repas), 5 portions par plat. |
+| Prix | **Prix fixe**, le même pour tous les plats (15 € le plat par défaut, soit 3 €/repas), réglé dans back-office > Catalogue > Barème des prix. Chaque plat garde son coût réel, payé au traiteur (« prix payé au traiteur », calculé depuis les ingrédients). La différence est suivie commande par commande. |
 | Date limite | 7 jours avant le premier retrait. Vérifiée à l'enregistrement du menu dans le back-office. |
 | Jours de retrait | 2 ou 3 par menu. L'étudiant choisit un jour par plat. Un plat se conserve 3 jours au réfrigérateur. |
 | Paiement | **De démonstration** : aucun service de paiement n'est appelé. Le formulaire carte est vérifié dans le navigateur et n'est jamais envoyé au serveur : aucun numéro de carte en base ni dans les journaux. |
 | Commande payée | Elle ne se modifie plus. Elle s'annule jusqu'à la date limite (paiement remboursé), puis se repasse. |
-| Seuil | 4 plats commandés au total sur le menu. Atteint : menu confirmé, envoyé au traiteur. Non atteint : menu et commandes annulés, paiements remboursés. |
+| Seuil | **Aucun par défaut** (0) : le menu part toujours chez le traiteur et Cabas paie la différence au lancement. On peut encore mettre un seuil sur un menu : en dessous, menu et commandes annulés, paiements remboursés. Pas de limite de plats par traiteur non plus (champ « plats maximum » laissé vide). |
 | Clôture | Faite toute seule à l'ouverture des pages une fois la date limite passée, ou avec `python manage.py close_menus`. |
 | Budget | Prix par repas affiché, et total du mois face au plafond de 200 € (`CABAS_MONTHLY_BUDGET`). Un dépassement est signalé, il ne bloque pas. |
 
@@ -147,16 +152,15 @@ Créés par `python manage.py seed_demo`, tous avec le mot de passe `cabas-demo-
 | Traiteur | `prestataire@cabas.local` | Commandes reçues |
 | Administrateur | `admin@cabas.local` | Administration, puis le back-office sans se reconnecter |
 
-La démo contient 14 recettes (10 par menu), 4 points relais fictifs, 24 étudiants fictifs et
-6 menus :
+La démo contient 16 recettes (7 viande, 3 poisson, 6 végétariennes ; 8 à 10 par menu), 4 points
+relais fictifs, 24 étudiants fictifs et 6 menus :
 
 | Menu | À quoi il sert |
 |---|---|
-| 2 semaines passées | Commandes retirées et notées. |
-| 1 semaine annulée | Seuil non atteint : commande de l'étudiant de démo annulée et remboursée. |
+| 3 semaines passées | Commandes retirées et notées (une semaine avec seulement 2 commandes : cuisinée quand même). |
 | 1 semaine confirmée | Retraits dans les prochains jours : pour tester « Prêt » puis « Remis ». |
 | 1 menu ouvert | 3 jours de retrait : pour commander et payer. |
-| 1 brouillon | À publier depuis le back-office. |
+| 1 brouillon | Rempli par roulement (8 plats), à publier depuis le back-office. |
 
 Pour payer, le bouton « Remplir avec une carte de test » remplit le formulaire.
 `python manage.py seed_demo --reset` efface les données métier et recrée la démo.
@@ -237,7 +241,7 @@ partie cosinus, avec la même formule.
 
 ```powershell
 cd backend
-python manage.py test                 # 65 tests : rôles, commande, paiement, suivi, recommandation, back-office
+python manage.py test                 # 68 tests : rôles, commande, paiement, suivi, prix fixe, récapitulatifs, recommandation, back-office
 
 cd frontend
 npm run lint

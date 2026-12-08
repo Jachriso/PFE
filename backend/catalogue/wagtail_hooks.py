@@ -9,8 +9,8 @@ class DishViewSet(SnippetViewSet):
     model = Dish
     icon = "doc-full"
     menu_label = "Plats"
-    list_display = ["name", "provider", "price", "computed_price", "is_vegetarian", "is_vegan", "is_active"]
-    list_filter = ["provider", "is_active", "is_vegetarian", "is_vegan", "is_halal", "tags", "allergens"]
+    list_display = ["name", "category", "provider", "price", "computed_price", "is_vegan", "is_active"]
+    list_filter = ["category", "provider", "is_active", "is_vegan", "is_halal", "tags", "allergens"]
     search_fields = ["name", "description", "ingredients"]
     list_export = [
         "name", "provider", "price", "computed_price", "cost_ingredients", "cost_labour", "cost_box", "cost_charges",
@@ -34,7 +34,7 @@ class PricingSettingsViewSet(SnippetViewSet):
     model = PricingSettings
     icon = "cogs"
     menu_label = "Barème des prix"
-    list_display = ["__str__", "hourly_rate", "minutes_per_portion", "reference_dishes"]
+    list_display = ["__str__", "student_dish_price", "hourly_rate", "minutes_per_portion", "reference_dishes"]
 
 
 class ProviderViewSet(SnippetViewSet):

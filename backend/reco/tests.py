@@ -108,12 +108,17 @@ class BasketTests(TestCase):
         self.assertEqual(basket, [(self.items["chili"], 1, 1)])
         poor = make_student("p@test.fr", point=self.point)
         basket = suggest_basket(recommend(self.menu, poor), 2, Decimal("20"))
-        self.assertEqual(basket, [(self.items["chili"], 1, 1)])  # only the 18,50 € dish fits
+        self.assertEqual(len(basket), 1)  # 20 €: one dish at the fixed price of 15 €
         self.assertEqual(suggest_basket(recommend(self.menu, poor), 2, Decimal("10")), [])
 
-    def test_budget_per_meal_is_compared_with_the_price_of_one_meal(self):
-        # 18 € for 1 dish = 3,60 € per meal: the curry (4,40 € per meal) is above, the chili (3,70 €) is fine.
-        user = make_student(point=self.point, dishes=1, budget="18")
-        recs = {r.menu_item.dish.name: r for r in recommend(self.menu, user)}
-        self.assertTrue(any("Au-dessus" in w for w in recs["Curry de poulet"].warnings))
-        self.assertFalse(any("Au-dessus" in w for w in recs["Chili sin carne"].warnings))
+    def test_three_dishes_a_week(self):
+        user = make_student(point=self.point, dishes=3, budget="45")
+        basket = suggest_basket(recommend(self.menu, user), 3, Decimal("45"))
+        self.assertEqual(sum(q for _, q, _ in basket), 3)  # 3 × 15 € = 45 €
+
+    def test_every_dish_has_the_same_fixed_price(self):
+        # 12 € for 1 dish = 2,40 € per meal: every dish (3 € per meal) is above the budget.
+        user = make_student(point=self.point, dishes=1, budget="12")
+        recs = recommend(self.menu, user)
+        self.assertEqual({r.menu_item.unit_price for r in recs}, {Decimal("15.00")})
+        self.assertTrue(all(any("Au-dessus" in w for w in r.warnings) for r in recs))

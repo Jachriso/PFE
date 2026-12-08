@@ -118,6 +118,8 @@ class RolePermissionTests(TestCase):
         data = api_client(self.admin).get("/api/admin/summary/").json()
         self.assertEqual(
             (data["menu"]["id"], data["orders_count"], data["dishes_ordered"], data["min_dishes"]),
-            (self.menu.id, 1, 1, 4),
+            (self.menu.id, 1, 1, 0),  # no threshold
         )
-        self.assertEqual((data["revenue_total"], data["students_count"], data["open_issues_count"]), ("18.50", 1, 0))
+        self.assertEqual((data["revenue_total"], data["students_count"], data["open_issues_count"]), ("15.00", 1, 0))
+        # 1 chili: 15 € paid by the student, 18.50 € paid to the caterer, −3.50 € for Cabas.
+        self.assertEqual((data["cost_total"], data["margin_total"]), ("18.50", "-3.50"))

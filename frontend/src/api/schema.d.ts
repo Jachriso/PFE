@@ -392,9 +392,23 @@ export interface components {
             menu: components["schemas"]["Menu"] | null;
             orders_count: number;
             dishes_ordered: number;
+            /** @description 0 = pas de seuil. */
             min_dishes: number;
-            /** Format: decimal */
+            /**
+             * Format: decimal
+             * @description Payé par les étudiants.
+             */
             revenue_total: string;
+            /**
+             * Format: decimal
+             * @description Payé au traiteur.
+             */
+            cost_total: string;
+            /**
+             * Format: decimal
+             * @description Différence pour Cabas (négative = à la charge de Cabas).
+             */
+            margin_total: string;
             students_count: number;
             open_issues_count: number;
             /** @description Menus encore en brouillon. */
@@ -522,9 +536,9 @@ export interface components {
             readonly image_url: string | null;
             readonly provider_name: string;
             /**
-             * Prix du plat de 5 portions (€)
+             * Prix payé au traiteur pour le plat de 5 portions (€)
              * Format: decimal
-             * @description Prix payé par l'étudiant pour 5 repas. Reprenez ou arrondissez le prix calculé ci-dessous.
+             * @description Coût réel du plat pour Cabas. Reprenez ou arrondissez le prix calculé ci-dessous. L'étudiant, lui, paie le prix fixe du barème des prix.
              */
             price: string;
             /** Format: decimal */
@@ -703,7 +717,7 @@ export interface components {
             /**
              * Seuil (plats minimum)
              * Format: int64
-             * @description En dessous, le menu est annulé à la date limite (commande close_menus).
+             * @description 0 = pas de seuil : le menu part toujours chez le traiteur et Cabas paie la différence. Au-dessus de 0, le menu est annulé à la date limite s'il y a moins de plats commandés.
              */
             min_dishes?: number;
             /** @description Plats commandés par tous les étudiants. */
@@ -804,7 +818,10 @@ export interface components {
             readonly menu_item_id: number;
             readonly dish_id: number;
             readonly dish_name: string;
-            /** Format: decimal */
+            /**
+             * Prix payé par l'étudiant (€)
+             * Format: decimal
+             */
             readonly unit_price: string;
             /** Plats (de 5 portions) */
             quantity: number;
@@ -883,7 +900,7 @@ export interface components {
             weekly_budget?: string;
             /**
              * Plats Cabas par semaine
-             * @description 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+             * @description 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
              */
             dishes_per_week?: number;
             delivery_mode?: components["schemas"]["DeliveryModeEnum"];
@@ -929,14 +946,24 @@ export interface components {
             orders_count: number;
             dishes_total: number;
             portions_total: number;
+            /** @description 0 = pas de seuil. */
             min_dishes: number;
+            has_threshold: boolean;
             threshold_reached: boolean;
+            /**
+             * Format: decimal
+             * @description Montant dû au traiteur pour les plats de la semaine.
+             */
+            cost_total: string;
             distribution: components["schemas"]["DistributionGroup"][];
         };
         ProductionDish: {
             dish_id: number;
             dish_name: string;
-            /** Format: decimal */
+            /**
+             * Format: decimal
+             * @description Prix payé au traiteur pour un plat de 5 portions.
+             */
             unit_price: string;
             total_dishes: number;
             total_portions: number;
@@ -1019,7 +1046,7 @@ export interface components {
             /**
              * Seuil (plats minimum)
              * Format: int64
-             * @description En dessous, le menu est annulé à la date limite (commande close_menus).
+             * @description 0 = pas de seuil : le menu part toujours chez le traiteur et Cabas paie la différence. Au-dessus de 0, le menu est annulé à la date limite s'il y a moins de plats commandés.
              */
             min_dishes?: number;
             /** @description Plats commandés par tous les étudiants. */
@@ -1158,7 +1185,7 @@ export interface components {
             weekly_budget?: string;
             /**
              * Plats Cabas par semaine
-             * @description 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+             * @description 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
              */
             dishes_per_week?: number;
             readonly meals_per_week: number;
@@ -1196,7 +1223,7 @@ export interface components {
             weekly_budget?: string;
             /**
              * Plats Cabas par semaine
-             * @description 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+             * @description 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
              */
             dishes_per_week?: number;
             delivery_mode?: components["schemas"]["DeliveryModeEnum"];
@@ -1249,7 +1276,7 @@ export interface components {
             menu_item_id: number;
             /**
              * Format: decimal
-             * @description Prix du plat de 5 portions.
+             * @description Prix fixe du plat de 5 portions, le même pour tous les plats.
              */
             unit_price: string;
             /** Format: decimal */

@@ -5,7 +5,11 @@
   {% endif %}
   <div class="cabas-home__kpis">
     <div class="cabas-home__kpi"><strong>{{ orders_count }}</strong><span>commande{{ orders_count|pluralize }}</span></div>
-    <div class="cabas-home__kpi"><strong>{{ dishes_ordered }} / {{ min_dishes }}</strong><span>plats · seuil</span></div>
+    {% if min_dishes %}
+      <div class="cabas-home__kpi"><strong>{{ dishes_ordered }} / {{ min_dishes }}</strong><span>plats · seuil</span></div>
+    {% else %}
+      <div class="cabas-home__kpi"><strong>{{ dishes_ordered }}</strong><span>plat{{ dishes_ordered|pluralize }} commandé{{ dishes_ordered|pluralize }}</span></div>
+    {% endif %}
     <div class="cabas-home__kpi"><strong>{{ students_count }}</strong><span>étudiant{{ students_count|pluralize }}</span></div>
     <div class="cabas-home__kpi"><strong>{{ open_issues_count }}</strong><span>signalement{{ open_issues_count|pluralize }}</span></div>
   </div>

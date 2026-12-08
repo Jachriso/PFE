@@ -78,8 +78,9 @@ export default function OrderDetailPage() {
               <OrderTracker step={data.tracking.step} />
               {data.tracking.step === 1 && (
                 <p className="mt-4 text-sm text-encre-douce">
-                  Confirmée après le {deadline(data.menu.order_deadline)} si {data.menu.min_dishes ?? 4} plats sont
-                  commandés. Sinon vous êtes remboursé.
+                  {data.menu.min_dishes
+                    ? `Confirmée après le ${deadline(data.menu.order_deadline)} si ${data.menu.min_dishes} plats sont commandés. Sinon vous êtes remboursé.`
+                    : `Confirmée après le ${deadline(data.menu.order_deadline)}, date limite des commandes.`}
                 </p>
               )}
             </Card>

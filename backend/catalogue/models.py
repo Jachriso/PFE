@@ -106,11 +106,28 @@ class Provider(models.Model):
         return self.name
 
 
+DEFAULT_STUDENT_DISH_PRICE = Decimal("15.00")  # fixed price of a dish for the student (3 € a meal)
+
+
 class PricingSettings(models.Model):
     """Price scale shared by all the dishes (one row, edited in the back-office).
 
-    Default values: economic model v5 (professional caterer paid 20 €/h, 12 dishes a week).
+    Two prices for a dish of 5 portions:
+    - the price paid by the student: the same for every dish (student_dish_price), simple to
+      understand. It is set by the team (economic model), not computed;
+    - the price paid to the caterer: each dish's own cost (Dish.price), computed from its
+      ingredients and the scale below. Cabas pays the difference when it costs more than the
+      student pays (launch phase), and keeps it when it costs less.
+
+    Default values of the scale: economic model v5 (professional caterer paid 20 €/h, 12 dishes a week).
     """
+
+    student_dish_price = models.DecimalField(
+        "prix fixe d'un plat pour l'étudiant (€)", max_digits=6, decimal_places=2,
+        default=DEFAULT_STUDENT_DISH_PRICE, validators=[MinValueValidator(Decimal("0.50"))],
+        help_text="Le même pour tous les plats de 5 portions (15 € = 3 € le repas). Fixé par l'équipe "
+        "(modèle de rentabilité) ; s'applique aux nouvelles commandes.",
+    )
 
     hourly_rate = models.DecimalField(
         "taux horaire du traiteur (€/h)", max_digits=6, decimal_places=2, default=Decimal("20.00"),
@@ -146,6 +163,7 @@ class PricingSettings(models.Model):
     )
 
     panels = [
+        FieldPanel("student_dish_price"),
         FieldRowPanel([FieldPanel("hourly_rate"), FieldPanel("minutes_per_portion")]),
         FieldRowPanel([FieldPanel("fixed_hours_per_week"), FieldPanel("reference_dishes")]),
         FieldRowPanel([FieldPanel("contributions_rate"), FieldPanel("payment_fee_rate")]),
@@ -162,6 +180,12 @@ class PricingSettings(models.Model):
     @classmethod
     def load(cls) -> "PricingSettings":
         return cls.objects.order_by("pk").first() or cls.objects.create()
+
+    @classmethod
+    def student_price(cls) -> Decimal:
+        """Fixed price of a dish for the student (without creating the row)."""
+        settings = cls.objects.order_by("pk").only("student_dish_price").first()
+        return settings.student_dish_price if settings else DEFAULT_STUDENT_DISH_PRICE
 
     def labour_per_portion(self) -> Decimal:
         """Work time of one portion, fixed time of the week included, times the hourly rate."""
@@ -241,6 +265,11 @@ class Ingredient(models.Model):
 
 
 class Dish(ClusterableModel):
+    class Category(models.TextChoices):
+        MEAT = "meat", "Viande"
+        FISH = "fish", "Poisson"
+        VEGETARIAN = "vegetarian", "Végétarien"
+
     provider = models.ForeignKey(
         Provider, on_delete=models.PROTECT, related_name="dishes", verbose_name="prestataire"
     )
@@ -254,12 +283,18 @@ class Dish(ClusterableModel):
         related_name="+",
         verbose_name="photo",
     )
+    category = models.CharField(
+        "catégorie", max_length=12, choices=Category.choices, default=Category.MEAT,
+        help_text="Pour composer la carte : 2 plats viande, 2 plats poisson, 4 plats végétariens. "
+        "Un plat végétarien est classé végétarien automatiquement.",
+    )
     price = models.DecimalField(
-        "prix du plat de 5 portions (€)",
+        "prix payé au traiteur pour le plat de 5 portions (€)",
         max_digits=6,
         decimal_places=2,
         validators=[MinValueValidator(Decimal("0.50"))],
-        help_text="Prix payé par l'étudiant pour 5 repas. Reprenez ou arrondissez le prix calculé ci-dessous.",
+        help_text="Coût réel du plat pour Cabas. Reprenez ou arrondissez le prix calculé ci-dessous. "
+        "L'étudiant, lui, paie le prix fixe du barème des prix.",
     )
     # Costs per portion, computed from the recipe and the price scale (see refresh_costs).
     cost_ingredients = models.DecimalField(
@@ -309,7 +344,7 @@ class Dish(ClusterableModel):
                 FieldPanel("name"),
                 FieldPanel("description"),
                 FieldPanel("image"),
-                FieldRowPanel([FieldPanel("price"), FieldPanel("portion_grams")]),
+                FieldRowPanel([FieldPanel("category"), FieldPanel("price"), FieldPanel("portion_grams")]),
             ],
             heading="Le plat",
         ),
@@ -372,6 +407,9 @@ class Dish(ClusterableModel):
             self.is_vegetarian = True
         if self.is_vegetarian:
             self.contains_pork = False
+            self.category = self.Category.VEGETARIAN
+        elif self.category == self.Category.VEGETARIAN:
+            self.category = self.Category.MEAT  # not vegetarian any more
         super().save(*args, **kwargs)  # also saves the recipe lines (modelcluster)
         self.refresh_costs()
 

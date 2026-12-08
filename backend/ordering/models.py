@@ -1,17 +1,20 @@
 """Ordering: the weekly cycle of Cabas.
 
-1. The team publishes the menu of the week (WeeklyMenu + MenuItem): the dishes of the caterer's
-   catalogue that students can choose this week (all of them by default, at least one vegetarian),
-   delivered to the points relais of the menu.
+1. The team publishes the menu of the week (WeeklyMenu + MenuItem): 8 to 10 dishes of the
+   caterer's catalogue (2 meat, 2 fish, 4 vegetarian by default, chosen in rotation: the dishes
+   not served for the longest time first), delivered to the points relais of the menu.
 2. Students order before the deadline (Order + OrderLine), one order per student and per week.
    The deadline is 7 days before the first pickup day (ORDER_LEAD_DAYS). They order whole dishes
-   of 5 portions (PORTIONS_PER_DISH), 2 at most (MAX_DISHES_PER_WEEK), choose a pickup day for
+   of 5 portions (PORTIONS_PER_DISH), 3 at most (MAX_DISHES_PER_WEEK), at the same fixed price
+   for every dish (PricingSettings.student_dish_price), choose a pickup day for
    each dish (2 or 3 days per menu) and pay when they order (demo payment, see
    services.pay_order_demo). A paid order is not changed: it is cancelled (refunded) until the
    deadline, then placed again.
-3. After the deadline, the threshold is checked (min_dishes, 4 by default; services.close_menu,
-   run by `manage.py close_menus` or services.close_due_menus): reached, the orders go to the
-   caterer; not reached, the menu and its orders are cancelled and the payments refunded.
+3. After the deadline, the orders go to the caterer (services.close_menu, run by
+   `manage.py close_menus` or services.close_due_menus). There is no threshold by default
+   (min_dishes = 0): at launch Cabas pays the caterer the difference between the cost of the
+   dishes and the fixed price paid by the students. A threshold can still be set on a menu:
+   below it, the menu and its orders are cancelled and the payments refunded.
 4. The caterer marks each dish "ready" then "handed over" (OrderLine.ready_at / picked_up_at):
    the student follows 4 steps, ordered → confirmed (threshold reached) → ready → picked up.
 5. Dishes are picked up at a point relais (Crous residence, maison étudiante, partner school),
@@ -34,10 +37,15 @@ from wagtail.admin.forms import WagtailAdminModelForm
 from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFieldPanel
 from wagtail.models import Orderable
 
-from catalogue.models import PORTIONS_PER_DISH, Dish, Provider
+from catalogue.models import PORTIONS_PER_DISH, Dish, PricingSettings, Provider
 
-MAX_DISHES_PER_WEEK = 2  # a student orders at most 2 dishes (10 portions) a week
-DEFAULT_MIN_DISHES = 4  # below 4 dishes ordered, cooking is not worth it for the caterer (Excel v5)
+MAX_DISHES_PER_WEEK = 3  # a student orders at most 3 dishes (15 portions) a week
+DEFAULT_MIN_DISHES = 0  # no threshold: Cabas pays the difference at launch (0 = always cooked)
+MIN_MENU_DISHES = 8  # the menu of the week offers 8 to 10 dishes, changed every week
+MAX_MENU_DISHES = 10
+MIN_MENU_VEGETARIAN = 4
+# Default composition of a menu filled in rotation (MenuItem left empty in the back-office).
+ROTATION = {"meat": 2, "fish": 2, "vegetarian": 4}
 ORDER_LEAD_DAYS = 7  # orders close 7 days before the first pickup day (time for the caterer to buy and cook)
 MAX_PICKUP_DAYS = 3  # a menu has 2 or 3 pickup days
 
@@ -118,9 +126,9 @@ class CollectionPoint(models.Model):
 
 
 class WeeklyMenuForm(WagtailAdminModelForm):
-    """Back-office form: a menu is published with points relais and at least one vegetarian dish.
+    """Back-office form: a menu is published with points relais and 8 to 10 dishes, 4 vegetarian.
 
-    No dish chosen = all the active dishes of the caterer (added on save, see wagtail_hooks).
+    No dish chosen = 8 dishes chosen in rotation (added on save, see wagtail_hooks).
     """
 
     def clean(self):
@@ -135,7 +143,9 @@ class WeeklyMenuForm(WagtailAdminModelForm):
                 if data and not data.get("DELETE") and data.get("dish"):
                     dishes.append(data["dish"])
         if not dishes and cleaned.get("provider"):
-            dishes = list(cleaned["provider"].dishes.filter(is_active=True))
+            self.instance.provider = cleaned["provider"]
+            self.instance.week_start = cleaned.get("week_start") or self.instance.week_start
+            dishes = self.instance.rotation_dishes()
         # clean() runs before the instance is filled: give it the dates typed in the form.
         self.instance.order_deadline = cleaned.get("order_deadline") or self.instance.order_deadline
         self.instance.delivery_date = cleaned.get("delivery_date") or self.instance.delivery_date
@@ -188,7 +198,8 @@ class WeeklyMenu(ClusterableModel):
     )
     min_dishes = models.PositiveSmallIntegerField(
         "seuil (plats minimum)", default=DEFAULT_MIN_DISHES,
-        help_text="En dessous, le menu est annulé à la date limite (commande close_menus).",
+        help_text="0 = pas de seuil : le menu part toujours chez le traiteur et Cabas paie la différence. "
+        "Au-dessus de 0, le menu est annulé à la date limite s'il y a moins de plats commandés.",
     )
     home_delivery_enabled = models.BooleanField(
         "livraison à domicile possible", default=False, help_text="Option payante, désactivée pour le lancement."
@@ -218,8 +229,9 @@ class WeeklyMenu(ClusterableModel):
             heading="La semaine",
         ),
         InlinePanel(
-            "items", heading="Plats au choix cette semaine", label="Plat",
-            help_text="Laissez vide pour proposer tous les plats actifs du traiteur.",
+            "items", heading="Plats au choix cette semaine (8 à 10)", label="Plat",
+            help_text="Laissez vide : 8 plats sont choisis automatiquement (2 viande, 2 poisson, 4 végétariens), "
+            "en commençant par ceux qui n'ont pas été proposés depuis le plus longtemps.",
         ),
     ]
 
@@ -246,8 +258,12 @@ class WeeklyMenu(ClusterableModel):
         problems = []
         if not dishes:
             problems.append("Le menu ne propose aucun plat.")
-        elif not any(d.is_vegetarian for d in dishes):
-            problems.append("Proposez au moins un plat végétarien.")
+        elif not MIN_MENU_DISHES <= len(dishes) <= MAX_MENU_DISHES:
+            problems.append(
+                f"Proposez entre {MIN_MENU_DISHES} et {MAX_MENU_DISHES} plats ({len(dishes)} pour l'instant)."
+            )
+        if dishes and sum(1 for d in dishes if d.is_vegetarian) < MIN_MENU_VEGETARIAN:
+            problems.append(f"Proposez au moins {MIN_MENU_VEGETARIAN} plats végétariens.")
         if points_count == 0:
             problems.append("Choisissez au moins un point relais livré.")
         # Pickup days: 2 or 3, in order. Every rule is skipped while a date is missing (the
@@ -272,14 +288,40 @@ class WeeklyMenu(ClusterableModel):
             return None
         return self.delivery_date - timedelta(days=ORDER_LEAD_DAYS)
 
+    def rotation_dishes(self) -> list[Dish]:
+        """8 dishes for this week: 2 meat, 2 fish, 4 vegetarian, the ones not offered for the
+        longest time first (never offered = first). A student can still order a dish eaten before."""
+        last_served = {}
+        previous = MenuItem.objects.filter(menu__provider=self.provider).exclude(menu=self)
+        if self.week_start:
+            previous = previous.filter(menu__week_start__lt=self.week_start)
+        for dish_id, week in previous.values_list("dish_id", "menu__week_start"):
+            last_served[dish_id] = max(week, last_served.get(dish_id, week))
+        catalogue = list(self.provider.dishes.filter(is_active=True).order_by("name"))
+        catalogue.sort(key=lambda d: (d.id in last_served, last_served.get(d.id, date.min)))
+        chosen: list[Dish] = []
+        for category, count in ROTATION.items():
+            chosen += [d for d in catalogue if d.category == category][:count]
+        # Not enough fish (or meat) in the catalogue: complete with the other dishes.
+        for dish in catalogue:
+            if len(chosen) >= MIN_MENU_DISHES:
+                break
+            if dish not in chosen:
+                chosen.append(dish)
+        return chosen
+
     def fill_with_catalogue(self) -> int:
-        """Put all the active dishes of the caterer on the menu, if it has none yet."""
+        """Put 8 dishes chosen in rotation on the menu, if it has none yet."""
         if self.items.exists():
             return 0
-        dishes = self.provider.dishes.filter(is_active=True).order_by("name")
+        dishes = self.rotation_dishes()
         for position, dish in enumerate(dishes):
             MenuItem.objects.create(menu=self, dish=dish, sort_order=position)
         return len(dishes)
+
+    @property
+    def has_threshold(self) -> bool:
+        return self.min_dishes > 0
 
     @property
     def slots(self) -> list[dict]:
@@ -333,16 +375,16 @@ class MenuItem(Orderable):
     menu = ParentalKey(WeeklyMenu, on_delete=models.CASCADE, related_name="items")
     dish = models.ForeignKey(Dish, on_delete=models.PROTECT, related_name="menu_items", verbose_name="plat")
     price = models.DecimalField(
-        "prix de la semaine (€)",
+        "prix payé au traiteur cette semaine (€)",
         max_digits=6,
         decimal_places=2,
         null=True,
         blank=True,
-        help_text="Laisser vide pour utiliser le prix du plat.",
+        help_text="Laisser vide pour utiliser le prix payé au traiteur du plat. L'étudiant paie toujours le prix fixe.",
     )
     max_dishes = models.PositiveIntegerField(
         "plats maximum", null=True, blank=True,
-        help_text="Capacité du traiteur, en plats de 5 portions. Vide = illimité.",
+        help_text="Vide = pas de limite (conseillé). Seulement si le traiteur ne peut vraiment pas faire plus.",
     )
 
     panels = [FieldPanel("dish"), FieldRowPanel([FieldPanel("price"), FieldPanel("max_dishes")])]
@@ -357,7 +399,14 @@ class MenuItem(Orderable):
 
     @property
     def unit_price(self) -> Decimal:
-        """Price of one dish of 5 portions."""
+        """Price of one dish of 5 portions for the student: the same fixed price for every dish."""
+        if not hasattr(self, "_student_price"):
+            self._student_price = PricingSettings.student_price()
+        return self._student_price
+
+    @property
+    def cost_price(self) -> Decimal:
+        """Price of one dish of 5 portions paid to the caterer (its real cost)."""
         return self.price if self.price is not None else self.dish.price
 
     @property
@@ -478,6 +527,19 @@ class Order(ClusterableModel):
     def portions(self) -> int:
         return self.dishes * PORTIONS_PER_DISH
 
+    @property
+    def cost_total(self) -> Decimal:
+        """What the dishes of this order cost Cabas (paid to the caterer)."""
+        return sum((line.line_cost for line in self.lines.all()), Decimal("0")).quantize(Decimal("0.01"))
+
+    @property
+    def margin(self) -> Decimal:
+        """Paid by the student for the dishes − paid to the caterer. Negative = paid by Cabas."""
+        return (self.total - (self.delivery_fee or 0) - self.cost_total).quantize(Decimal("0.01"))
+
+    cost_total.fget.short_description = "payé au traiteur (€)"
+    margin.fget.short_description = "différence pour Cabas (€)"
+
     def recompute_total(self, save: bool = True) -> Decimal:
         lines_total = sum((line.unit_price * line.quantity for line in self.lines.all()), Decimal("0"))
         self.total = (lines_total + (self.delivery_fee or 0)).quantize(Decimal("0.01"))
@@ -541,7 +603,10 @@ class OrderLine(models.Model):
     # Snapshot at order time, so that a later price change does not modify past orders.
     dish = models.ForeignKey(Dish, on_delete=models.PROTECT, related_name="order_lines", editable=False)
     dish_name = models.CharField(max_length=120, editable=False)
-    unit_price = models.DecimalField(max_digits=6, decimal_places=2, editable=False)
+    unit_price = models.DecimalField("prix payé par l'étudiant (€)", max_digits=6, decimal_places=2, editable=False)
+    cost_price = models.DecimalField(
+        "prix payé au traiteur (€)", max_digits=6, decimal_places=2, default=0, editable=False
+    )
     quantity = models.PositiveSmallIntegerField(
         "plats (de 5 portions)", validators=[MinValueValidator(1), MaxValueValidator(MAX_DISHES_PER_WEEK)]
     )
@@ -593,8 +658,11 @@ class OrderLine(models.Model):
             self.dish = self.menu_item.dish
             self.dish_name = self.menu_item.dish.name
             self.unit_price = self.menu_item.unit_price
+            self.cost_price = self.menu_item.cost_price
         if self.unit_price is None:
             self.unit_price = self.menu_item.unit_price
+        if not self.cost_price:
+            self.cost_price = self.menu_item.cost_price
         if not self.dish_name:
             self.dish_name = self.menu_item.dish.name
         super().save(*args, **kwargs)
@@ -602,6 +670,10 @@ class OrderLine(models.Model):
     @property
     def line_total(self) -> Decimal:
         return self.unit_price * self.quantity
+
+    @property
+    def line_cost(self) -> Decimal:
+        return (self.cost_price or 0) * self.quantity
 
 
 class Rating(models.Model):

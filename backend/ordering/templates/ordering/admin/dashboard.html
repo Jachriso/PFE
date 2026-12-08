@@ -30,6 +30,7 @@
     {% if menu %}
       <a class="button" href="{% url 'cabas_export' menu.pk %}?kind=production">Production (CSV)</a>
       <a class="button button-secondary" href="{% url 'cabas_export' menu.pk %}?kind=distribution">Remise (CSV)</a>
+      <a class="button button-secondary" href="{% url 'cabas_export' menu.pk %}?kind=commandes">Commandes et argent (CSV)</a>
       <button type="button" class="button button-secondary" onclick="window.print()">Imprimer</button>
     {% endif %}
   </form>
@@ -45,8 +46,14 @@
 
     <div class="cabas-kpis">
       <div class="cabas-kpi"><strong>{{ summary.orders_count }}</strong><span>commandes</span></div>
-      <div class="cabas-kpi"><strong>{{ summary.dishes_total }} / {{ summary.min_dishes }}</strong><span>plats · seuil {% if summary.threshold_reached %}atteint{% else %}non atteint{% endif %}</span></div>
-      <div class="cabas-kpi"><strong>{{ summary.revenue_total|floatformat:2 }} €</strong><span>montant</span></div>
+      {% if summary.has_threshold %}
+        <div class="cabas-kpi"><strong>{{ summary.dishes_total }} / {{ summary.min_dishes }}</strong><span>plats · seuil {% if summary.threshold_reached %}atteint{% else %}non atteint{% endif %}</span></div>
+      {% else %}
+        <div class="cabas-kpi"><strong>{{ summary.dishes_total }}</strong><span>plats commandés</span></div>
+      {% endif %}
+      <div class="cabas-kpi"><strong>{{ summary.revenue_total|floatformat:2 }} €</strong><span>payé par les étudiants</span></div>
+      <div class="cabas-kpi"><strong>{{ summary.cost_total|floatformat:2 }} €</strong><span>à payer au traiteur</span></div>
+      <div class="cabas-kpi"><strong>{{ summary.margin_total|floatformat:2 }} €</strong><span>différence pour Cabas{% if summary.margin_total < 0 %} (à notre charge){% endif %}</span></div>
       <div class="cabas-kpi"><strong>{{ open_issues_count }}</strong><span>signalements à traiter</span></div>
     </div>
 
@@ -83,6 +90,39 @@
         </tbody>
       </table>
       </div>
+    </section>
+
+    <section class="cabas-section">
+      <h2 class="w-h3">Commandes et argent</h2>
+      <p class="cabas-meta">Payé par l'étudiant (prix fixe) − payé au traiteur (coût réel des plats) = différence pour Cabas. Négatif : Cabas paie la différence.</p>
+      <div style="overflow-x: auto;">
+      <table class="listing">
+        <thead>
+          <tr>
+            <th>Commande</th><th>Étudiant</th><th>Traiteur</th><th>Point relais</th><th>Retraits</th><th>Plats</th>
+            <th class="cabas-num">Payé par l'étudiant</th><th class="cabas-num">Payé au traiteur</th><th class="cabas-num">Différence</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in orders_recap %}
+            <tr{% if r.order.status == "cancelled" %} class="cabas-meta"{% endif %}>
+              <td><a href="{% url 'wagtailsnippets_ordering_order:edit' r.order_id %}">n°{{ r.order_id }}</a>{% if r.order.status == "cancelled" %}<br><small>{{ r.status }}</small>{% endif %}</td>
+              <td>{{ r.student }}</td>
+              <td>{{ r.provider }}</td>
+              <td>{{ r.point }}</td>
+              <td>{{ r.pickup_dates }}</td>
+              <td>{{ r.content }}</td>
+              <td class="cabas-num">{{ r.paid|floatformat:2 }} €</td>
+              <td class="cabas-num">{{ r.cost|floatformat:2 }} €</td>
+              <td class="cabas-num">{{ r.margin|floatformat:2 }} €</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="9">Aucune commande.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <p class="cabas-no-print"><a href="{% url 'cabas_students_recap' %}">Voir le récapitulatif par étudiant (toutes les semaines)</a></p>
     </section>
 
     <section class="cabas-section">

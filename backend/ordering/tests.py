@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.test import TestCase
@@ -48,9 +49,11 @@ class OrderApiTests(TestCase):
         self.assertEqual(data["items"][0]["price_per_meal"], str(Decimal(data["items"][0]["unit_price"]) / 5))
         self.assertEqual(data["budget"]["meals_per_week"], 10)
         self.assertEqual(data["budget"]["budget_per_meal"], "4.50")
-        self.assertEqual((data["menu"]["min_dishes"], data["menu"]["dishes_ordered"]), (4, 0))
+        self.assertEqual((data["menu"]["min_dishes"], data["menu"]["dishes_ordered"]), (0, 0))  # no threshold
+        # Fixed price: the same for every dish, whatever it costs the caterer.
+        self.assertEqual({i["unit_price"] for i in data["items"]}, {"15.00"})
         self.assertEqual([s["number"] for s in data["menu"]["slots"]], [1, 2])
-        # 2 different dishes, one per pickup slot, 40.50 € for a budget of 45 €.
+        # 2 different dishes, one per pickup slot, 30 € for a budget of 45 €.
         basket = data["suggested_basket"]
         self.assertEqual(sorted((line["quantity"], line["slot"]) for line in basket), [(1, 1), (1, 2)])
         self.assertEqual(len({line["menu_item_id"] for line in basket}), 2)
@@ -62,7 +65,10 @@ class OrderApiTests(TestCase):
         response = self.order({"curry": 1, "chili": 1}, slots={"chili": 2})
         self.assertEqual(response.status_code, 201, response.content)
         first = response.json()
-        self.assertEqual(first["total"], "40.50")
+        self.assertEqual(first["total"], "30.00")  # 2 dishes at the fixed price of 15 €
+        order = Order.objects.get(pk=first["id"])
+        # The caterer is paid the real cost of each dish: curry 22 € + chili 18.50 €.
+        self.assertEqual((order.cost_total, order.margin), (Decimal("40.50"), Decimal("-10.50")))
         self.assertEqual((first["dishes"], first["portions"]), (2, 10))
         self.assertEqual(sorted(line["slot"] for line in first["lines"]), [1, 2])
         self.assertEqual((first["payment_status"], first["can_edit"], first["can_cancel"]), ("paid", False, True))
@@ -77,7 +83,7 @@ class OrderApiTests(TestCase):
         response = self.order({"chili": 1})
         self.assertEqual(response.status_code, 201)
         self.assertEqual(Order.objects.filter(student=self.student, status="confirmed").count(), 1)
-        self.assertEqual(response.json()["total"], "18.50")
+        self.assertEqual(response.json()["total"], "15.00")
         self.assertEqual(self.client.get("/api/week/").json()["my_order"]["id"], response.json()["id"])
         self.assertEqual(self.client.get("/api/week/").json()["menu"]["dishes_ordered"], 1)
 
@@ -85,13 +91,13 @@ class OrderApiTests(TestCase):
         response = self.order({"curry": 1}, delivery_mode="home", collection_point_id=None, delivery_address="")
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(response.json()["delivery_fee"], "2.50")
-        self.assertEqual(response.json()["total"], "24.50")
+        self.assertEqual(response.json()["total"], "17.50")
         self.assertIn("3 rue des Lilas", response.json()["delivery_address"])
 
     def test_rules(self):
         self.assertEqual(self.order({}).status_code, 400)
-        self.assertEqual(self.order({"curry": 3}).status_code, 400)  # 2 dishes at most
-        self.assertEqual(self.order({"curry": 2, "chili": 1}).status_code, 400)
+        self.assertEqual(self.order({"curry": 4}).status_code, 400)  # 3 dishes at most
+        self.assertEqual(self.order({"curry": 3, "chili": 1}).status_code, 400)
         self.assertEqual(self.order({"curry": 1}, collection_point_id=None).status_code, 400)
         other_point = make_point("Point non livré")
         response = self.order({"curry": 1}, collection_point_id=other_point.id)
@@ -156,13 +162,14 @@ class OrderApiTests(TestCase):
 
 
 class ThresholdTests(TestCase):
-    """At the deadline, the menu goes to the caterer only if 4 dishes were ordered."""
+    """A menu with a threshold (min_dishes = 4) goes to the caterer only if 4 dishes were ordered.
+    By default there is no threshold (min_dishes = 0): the menu is always cooked."""
 
     def setUp(self):
         self.provider, self.dishes, _, _ = make_catalogue()
         self.point = make_point()
         self.menu, self.items = make_menu(
-            self.provider, {k: self.dishes[k] for k in ("curry", "chili")}, points=[self.point]
+            self.provider, {k: self.dishes[k] for k in ("curry", "chili")}, points=[self.point], min_dishes=4
         )
 
     def order(self, email, quantity):
@@ -178,6 +185,13 @@ class ThresholdTests(TestCase):
         order = Order.objects.get(student__email="a@test.fr")
         self.assertEqual(order.status, Order.Status.CANCELLED)
         self.assertIn("moins de 4 plats", order.tracking()[1])
+
+    def test_without_threshold_even_one_dish_is_cooked(self):
+        self.menu.min_dishes = 0
+        self.menu.save()
+        self.order("a@test.fr", 1)
+        self.assertEqual(close_menu(self.menu), WeeklyMenu.Status.SENT)
+        self.assertEqual(Order.objects.get().status, Order.Status.CONFIRMED)
 
     def test_threshold_reached_the_menu_is_sent(self):
         self.order("a@test.fr", 2)
@@ -197,18 +211,26 @@ class ThresholdTests(TestCase):
         self.menu.refresh_from_db()
         self.assertEqual(self.menu.status, WeeklyMenu.Status.CANCELLED)  # 0 dish ordered
 
-    def test_publishing_needs_a_vegetarian_dish(self):
-        self.assertEqual(self.menu.menu_problems(), [])
-        only_meat = [self.dishes["curry"], self.dishes["mafe"]]
-        self.assertIn("végétarien", " ".join(self.menu.menu_problems(dishes=only_meat)))
+    def test_publishing_needs_8_to_10_dishes_with_4_vegetarian(self):
+        from config.testing import make_full_menu_dishes
+        full = list(make_full_menu_dishes(self.provider, self.dishes).values())  # 8 dishes, 4 vegetarian
+        self.assertEqual(self.menu.menu_problems(dishes=full), [])
+        self.assertIn("entre 8 et 10 plats", " ".join(self.menu.menu_problems()))  # 2 dishes
+        meat_only = [d for d in full if not d.is_vegetarian] + [self.dishes["curry"]] * 4
+        self.assertIn("4 plats végétariens", " ".join(self.menu.menu_problems(dishes=meat_only)))
         self.assertIn("aucun plat", " ".join(self.menu.menu_problems(dishes=[])))
 
-    def test_an_empty_menu_proposes_the_whole_catalogue(self):
+    def test_an_empty_menu_gets_8_dishes_in_rotation(self):
+        from config.testing import make_full_menu_dishes
         from ordering.models import WeeklyMenu as Menu
-        menu = Menu.objects.create(provider=self.provider, week_start=self.menu.week_start.replace(year=2030),
+        make_full_menu_dishes(self.provider, self.dishes)  # catalogue: 9 dishes, 3 meat, 1 fish, 5 vegetarian
+        menu = Menu.objects.create(provider=self.provider, week_start=self.menu.week_start + timedelta(days=7),
                                    order_deadline=self.menu.order_deadline, delivery_date=self.menu.delivery_date)
-        self.assertEqual(menu.fill_with_catalogue(), 5)
-        self.assertEqual(menu.items.count(), 5)
+        self.assertEqual(menu.fill_with_catalogue(), 8)
+        chosen = [item.dish for item in menu.items.all()]
+        self.assertGreaterEqual(sum(d.is_vegetarian for d in chosen), 4)
+        # Rotation: the dishes of the previous week (curry, chili) come after the others.
+        self.assertNotIn(self.dishes["curry"], chosen[:2])
         self.assertEqual(menu.fill_with_catalogue(), 0)  # only when empty
 
 
@@ -252,7 +274,9 @@ class ProviderApiTests(TestCase):
             (curry["total_dishes"], curry["total_portions"], curry["slot_1"], curry["slot_2"], curry["by_point_list"]),
             (1, 5, 1, 0, [1]),
         )
-        self.assertFalse(production["threshold_reached"])  # 2 dishes out of 4
+        self.assertFalse(production["has_threshold"])  # no threshold by default
+        self.assertEqual(production["cost_total"], "40.50")  # what the caterer is paid: 22 € + 18.50 €
+        self.assertNotIn("margin_total", production)  # the difference is for the team only
         self.assertEqual(production["distribution"][0]["group"], "Point test")
 
         csv = client.get(f"/api/provider/menus/{self.menu.id}/export/?kind=production")
@@ -299,6 +323,7 @@ class BackOfficeTests(TestCase):
             "/cms/snippets/catalogue/pricingsettings/",
             "/cms/snippets/accounts/studentprofile/",
             "/cms/users/",
+            "/cms/cabas/etudiants/",
         ]:
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(url).status_code, 200)
@@ -307,6 +332,23 @@ class BackOfficeTests(TestCase):
         response = self.client.get(f"/cms/cabas/export/{self.menu.id}/?kind=distribution")
         self.assertEqual(response.status_code, 200)
         self.assertIn("E-mail", response.content.decode("utf-8-sig"))
+
+    def test_recap_of_the_orders_and_of_the_money(self):
+        """Per week: who ordered what, with which caterer, paid by the student vs paid to the caterer."""
+        from ordering.services import checkout
+        checkout(
+            student=User.objects.get(email="etudiant@test.fr"), menu=self.menu, delivery_mode="pickup",
+            collection_point=self.point, lines=[{"menu_item_id": self.items["curry"].id, "quantity": 2, "slot": 1},
+                                                {"menu_item_id": self.items["chili"].id, "quantity": 1, "slot": 2}],
+        )
+        week = self.client.get(f"/cms/cabas/export/{self.menu.id}/?kind=commandes").content.decode("utf-8-sig")
+        # 3 dishes × 15 € = 45 € paid; 2 × 22 € + 18.50 € = 62.50 € paid to the caterer; −17.50 € for Cabas.
+        self.assertIn("Traiteur test;Point test", week)
+        self.assertIn(";3;45,00;Payée;62,50;-17,50", week)
+        dashboard = self.client.get(f"/cms/cabas/tableau-de-bord/?menu={self.menu.id}")
+        self.assertEqual(dashboard.context["summary"]["margin_total"], Decimal("-17.50"))
+        students = self.client.get("/cms/cabas/etudiants/export/").content.decode("utf-8-sig")
+        self.assertIn("etudiant@test.fr;;1;3;45,00;62,50;-17,50", students)
 
     def test_students_cannot_open_the_back_office(self):
         self.client.force_login(User.objects.get(email="etudiant@test.fr"))
@@ -348,7 +390,8 @@ class BackOfficeTests(TestCase):
         self.menu.save()
         after_save(None, self.menu)
         paid.refresh_from_db()
-        self.assertEqual((paid.status, paid.payment_status, paid.cancel_reason), ("cancelled", "refunded", "threshold"))
+        # No threshold on this menu: it is a decision of the team, not a threshold not reached.
+        self.assertEqual((paid.status, paid.payment_status, paid.cancel_reason), ("cancelled", "refunded", "team"))
 
 
 class SeedDemoTests(TestCase):
@@ -364,7 +407,7 @@ class SeedDemoTests(TestCase):
         current = WeeklyMenu.current()
         self.assertEqual(current.menu_problems(), [])
         self.assertGreaterEqual(current.dishes_ordered(), current.min_dishes)
-        self.assertTrue(all(line.quantity <= 2 for line in OrderLine.objects.all()))
+        self.assertTrue(all(line.quantity <= 3 for line in OrderLine.objects.all()))
 
     def test_seed_demo_follows_the_order_rules(self):
         from io import StringIO
@@ -373,13 +416,14 @@ class SeedDemoTests(TestCase):
 
         from catalogue.models import Dish
         call_command("seed_demo", stdout=StringIO())
-        self.assertEqual(Dish.objects.count(), 14)
+        self.assertEqual(Dish.objects.count(), 16)
+        self.assertEqual(Dish.objects.filter(category="fish").count(), 3)
         menus = list(WeeklyMenu.objects.order_by("week_start"))
         self.assertEqual(
-            [m.status for m in menus], ["archived", "cancelled", "archived", "sent", "published", "draft"]
+            [m.status for m in menus], ["archived", "archived", "archived", "sent", "published", "draft"]
         )
         for menu in menus:
-            self.assertEqual(menu.items.count(), 10)  # about ten recipes to choose from
+            self.assertTrue(8 <= menu.items.count() <= 10)  # 8 to 10 recipes, changed every week
             self.assertEqual(menu.menu_problems(), [])  # orders close 7 days before the first pickup, 2 or 3 days
         current = WeeklyMenu.current()
         self.assertEqual((current.status, len(current.slots)), ("published", 3))
@@ -388,9 +432,7 @@ class SeedDemoTests(TestCase):
         self.assertEqual(sorted(roles.values()), ["admin", "provider", "student"])
         student = next(User.objects.get(email=email) for email, role in roles.items() if role == "student")
         states = {(o.menu.status, o.status, o.payment_status) for o in Order.objects.filter(student=student)}
-        self.assertEqual(states, {
-            ("archived", "confirmed", "paid"), ("cancelled", "cancelled", "refunded"), ("sent", "confirmed", "paid"),
-        })
+        self.assertEqual(states, {("archived", "confirmed", "paid"), ("sent", "confirmed", "paid")})
         # Every order was paid (demo payment) and every active one has its pickup code.
         self.assertFalse(Order.objects.filter(payment_status="pending").exists())
         self.assertFalse(Order.objects.filter(status="confirmed", pickup_code="").exists())

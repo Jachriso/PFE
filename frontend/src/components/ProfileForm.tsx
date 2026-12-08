@@ -193,7 +193,7 @@ export function ProfileForm({
           <h2 id="profil-semaine" className={sectionTitle}>
             Votre semaine
           </h2>
-          <p className="mt-1 text-sm text-encre-douce">1 ou 2 plats de 5 portions.</p>
+          <p className="mt-1 text-sm text-encre-douce">1, 2 ou 3 plats de 5 portions.</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
@@ -208,6 +208,7 @@ export function ProfileForm({
             >
               <option value={1}>1 plat (5 repas)</option>
               <option value={2}>2 plats (10 repas)</option>
+              <option value={3}>3 plats (15 repas)</option>
             </Select>
           </Field>
           <Field

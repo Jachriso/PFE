@@ -13,6 +13,7 @@ from config.testing import (
     PASSWORD,
     make_admin,
     make_catalogue,
+    make_full_menu_dishes,
     make_menu,
     make_point,
     make_provider_user,
@@ -125,7 +126,7 @@ class PaymentAndTrackingTests(TestCase):
         self.assertEqual((budget["monthly_budget"], budget["month_spent"]), ("200.00", "0.00"))
         self.assertEqual(budget["month"], str(self.menu.delivery_date.replace(day=1)))
         order_id = self.order({"curry": (1, 1), "chili": (1, 2)}).json()["id"]
-        self.assertEqual(self.client.get("/api/week/").json()["budget"]["month_spent"], "40.50")
+        self.assertEqual(self.client.get("/api/week/").json()["budget"]["month_spent"], "30.00")  # 2 × 15 €
         self.client.post(f"/api/orders/{order_id}/cancel/")
         self.assertEqual(self.client.get("/api/week/").json()["budget"]["month_spent"], "0.00")
 
@@ -265,6 +266,8 @@ class PaymentAndTrackingTests(TestCase):
     # --- Threshold -------------------------------------------------------------------------------
 
     def test_threshold_not_reached_the_order_is_cancelled_and_refunded(self):
+        self.menu.min_dishes = 4  # no threshold by default: this menu has one
+        self.menu.save()
         order_id = self.order({"curry": (1, 1)}).json()["id"]  # 1 dish for a threshold of 4
         pass_the_deadline(self.menu)
         week = self.client.get("/api/week/").json()  # reading the page closes the menu
@@ -298,7 +301,8 @@ class MenuRulesTests(TestCase):
     def setUp(self):
         self.provider, self.dishes, _, _ = make_catalogue()
         self.point = make_point()
-        self.menu, _ = make_menu(self.provider, {k: self.dishes[k] for k in ("curry", "chili")}, points=[self.point])
+        # A menu that follows the dish rules (8 dishes, 4 vegetarian): the tests check the dates.
+        self.menu, _ = make_menu(self.provider, make_full_menu_dishes(self.provider, self.dishes), points=[self.point])
         self.admin = make_admin()
 
     def problems(self, **changes):

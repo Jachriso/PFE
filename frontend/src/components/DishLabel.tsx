@@ -28,7 +28,7 @@ function dietBadges(dish: WeekItem["dish"]): string[] {
  * with an icon and their names: legal information), and the button to add it to the cabas.
  * The rest (nutrition, composition, where the price comes from) is folded under "Détails".
  */
-export function DishLabel({ item, quantity, onChange, max = 2, readOnly }: DishLabelProps) {
+export function DishLabel({ item, quantity, onChange, max = 3, readOnly }: DishLabelProps) {
   const { dish } = item;
   const soldOut = item.remaining !== null && item.remaining <= 0;
   const disabled = readOnly || !item.compatible || soldOut;
@@ -123,7 +123,7 @@ export function DishLabel({ item, quantity, onChange, max = 2, readOnly }: DishL
             )}
             {breakdown && (
               <>
-                <dt className="mt-2 font-semibold">Prix d'une portion</dt>
+                <dt className="mt-2 font-semibold">Coût réel d'une portion (payé au traiteur)</dt>
                 <dd />
                 <dt>Ingrédients</dt>
                 <dd className="tabular text-right">{euros(breakdown.ingredients)}</dd>

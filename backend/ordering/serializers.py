@@ -95,7 +95,8 @@ class MenuSerializer(serializers.ModelSerializer):
 class WeekItemSerializer(serializers.Serializer):
     menu_item_id = serializers.IntegerField(source="menu_item.id")
     unit_price = serializers.DecimalField(
-        source="menu_item.unit_price", max_digits=6, decimal_places=2, help_text="Prix du plat de 5 portions."
+        source="menu_item.unit_price", max_digits=6, decimal_places=2,
+        help_text="Prix fixe du plat de 5 portions, le même pour tous les plats.",
     )
     price_per_meal = serializers.DecimalField(source="menu_item.price_per_meal", max_digits=6, decimal_places=2)
     dish = DishSerializer(source="menu_item.dish")
@@ -291,7 +292,9 @@ class ProviderMenuSerializer(MenuSerializer):
 class ProductionDishSerializer(serializers.Serializer):
     dish_id = serializers.IntegerField()
     dish_name = serializers.CharField()
-    unit_price = serializers.DecimalField(max_digits=6, decimal_places=2)
+    unit_price = serializers.DecimalField(
+        max_digits=6, decimal_places=2, help_text="Prix payé au traiteur pour un plat de 5 portions."
+    )
     total_dishes = serializers.IntegerField()
     total_portions = serializers.IntegerField()
     slot_1 = serializers.IntegerField(help_text="Plats à livrer au créneau 1.")
@@ -336,8 +339,12 @@ class ProductionSerializer(serializers.Serializer):
     orders_count = serializers.IntegerField()
     dishes_total = serializers.IntegerField()
     portions_total = serializers.IntegerField()
-    min_dishes = serializers.IntegerField()
+    min_dishes = serializers.IntegerField(help_text="0 = pas de seuil.")
+    has_threshold = serializers.BooleanField()
     threshold_reached = serializers.BooleanField()
+    cost_total = serializers.DecimalField(
+        max_digits=10, decimal_places=2, help_text="Montant dû au traiteur pour les plats de la semaine."
+    )
     distribution = DistributionGroupSerializer(many=True)
 
 
@@ -419,8 +426,12 @@ class AdminSummarySerializer(serializers.Serializer):
     menu = MenuSerializer(allow_null=True)
     orders_count = serializers.IntegerField()
     dishes_ordered = serializers.IntegerField()
-    min_dishes = serializers.IntegerField()
-    revenue_total = serializers.DecimalField(max_digits=10, decimal_places=2)
+    min_dishes = serializers.IntegerField(help_text="0 = pas de seuil.")
+    revenue_total = serializers.DecimalField(max_digits=10, decimal_places=2, help_text="Payé par les étudiants.")
+    cost_total = serializers.DecimalField(max_digits=10, decimal_places=2, help_text="Payé au traiteur.")
+    margin_total = serializers.DecimalField(
+        max_digits=10, decimal_places=2, help_text="Différence pour Cabas (négative = à la charge de Cabas)."
+    )
     students_count = serializers.IntegerField()
     open_issues_count = serializers.IntegerField()
     menus_to_publish = serializers.IntegerField(help_text="Menus encore en brouillon.")

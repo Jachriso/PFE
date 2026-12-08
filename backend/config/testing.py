@@ -39,8 +39,22 @@ def make_point(name="Point test"):
     )
 
 
-def make_menu(provider, dishes, *, open=True, delivered=False, caps=None, week_offset=0, points=(), slots=2):
-    """A published menu. Prices of the dishes are for a dish of 5 portions; caps in dishes.
+def make_full_menu_dishes(provider, dishes):
+    """The dishes of make_catalogue plus extra ones, to reach a menu of 8 dishes with 4 vegetarian
+    (the rule of the back-office)."""
+    extra = {}
+    for n in range(3):
+        extra[f"veg{n}"] = Dish.objects.create(provider=provider, name=f"Plat végétarien {n}", price=Decimal("16.00"),
+                                               is_vegetarian=True)
+    extra["fish"] = Dish.objects.create(provider=provider, name="Plat de poisson", price=Decimal("21.00"),
+                                        category=Dish.Category.FISH)
+    return {**{k: dishes[k] for k in ("curry", "mafe", "chili", "sale")}, **extra}
+
+
+def make_menu(provider, dishes, *, open=True, delivered=False, caps=None, week_offset=0, points=(), slots=2,
+              min_dishes=0):
+    """A published menu. Prices of the dishes are what the caterer is paid for a dish of 5 portions
+    (students pay the fixed price, 15 € by default); caps in dishes; min_dishes = threshold (0 = none).
 
     Orders close 7 days before the first pickup day (rule of the back-office); 2 pickup days
     3 days apart, a third one 2 days later with slots=3.
@@ -63,6 +77,7 @@ def make_menu(provider, dishes, *, open=True, delivered=False, caps=None, week_o
         status=status,
         home_delivery_enabled=True,
         home_delivery_fee=Decimal("2.50"),
+        min_dishes=min_dishes,
     )
     menu.collection_points.set(list(points))
     menu.save()  # ParentalManyToManyField: saved with the menu

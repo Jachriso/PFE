@@ -127,13 +127,13 @@ function WeekSchedule({ menu, schedule }: { menu: ProviderMenu; schedule: Schedu
         </Badge>
         {status === "published" && (
           <Notice>
-            Commandes ouvertes jusqu'au {deadline(menu.order_deadline)}. Vous préparez ensuite, si {menu.min_dishes ?? 4}{" "}
-            plats sont commandés.
+            Commandes ouvertes jusqu'au {deadline(menu.order_deadline)}. Vous préparez ensuite
+            {menu.min_dishes ? `, si ${menu.min_dishes} plats sont commandés` : " tous les plats commandés"}.
           </Notice>
         )}
         {status === "cancelled" && (
           <Notice tone="rouge" title="Semaine annulée">
-            Moins de {menu.min_dishes ?? 4} plats commandés : rien à préparer.
+            Cette semaine est annulée : rien à préparer.
           </Notice>
         )}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

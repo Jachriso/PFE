@@ -94,8 +94,8 @@ class StudentProfile(models.Model):
     dishes_per_week = models.PositiveSmallIntegerField(
         "plats Cabas par semaine",
         default=2,
-        validators=[MinValueValidator(1), MaxValueValidator(2)],
-        help_text="1 ou 2 plats de 5 portions, soit 5 ou 10 repas.",
+        validators=[MinValueValidator(1), MaxValueValidator(3)],
+        help_text="1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.",
     )
     delivery_mode = models.CharField(
         "mode de remise préféré", max_length=20, choices=DeliveryMode.choices, default=DeliveryMode.PICKUP

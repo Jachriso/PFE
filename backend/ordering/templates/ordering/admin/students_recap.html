@@ -1,0 +1,47 @@
+{% extends "wagtailadmin/generic/base.html" %}
+
+{% block main_content %}
+  <p class="cabas-meta" style="margin: 1rem 0;">
+    Toutes les semaines, commandes actives (les commandes annulées ne comptent pas).
+    Différence pour Cabas = payé par l'étudiant − payé au traiteur : négatif, c'est Cabas qui paie la différence.
+  </p>
+  <p><a class="button" href="{% url 'cabas_students_recap_export' %}">Télécharger (CSV)</a></p>
+  <div style="overflow-x: auto;">
+  <table class="listing">
+    <thead>
+      <tr>
+        <th>Étudiant</th><th>École</th>
+        <th style="text-align:right">Commandes</th><th style="text-align:right">Plats</th>
+        <th style="text-align:right">Payé par l'étudiant</th><th style="text-align:right">Payé au traiteur</th>
+        <th style="text-align:right">Différence pour Cabas</th><th>Dernière semaine</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>{{ r.student }}<br><small>{{ r.email }}</small></td>
+          <td>{{ r.school }}</td>
+          <td style="text-align:right">{{ r.orders }}</td>
+          <td style="text-align:right">{{ r.dishes }}</td>
+          <td style="text-align:right">{{ r.paid|floatformat:2 }} €</td>
+          <td style="text-align:right">{{ r.cost|floatformat:2 }} €</td>
+          <td style="text-align:right">{{ r.margin|floatformat:2 }} €</td>
+          <td>{{ r.last_week|date:"j/m/Y" }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8">Aucune commande pour l'instant.</td></tr>
+      {% endfor %}
+    </tbody>
+    {% if rows %}
+      <tfoot>
+        <tr>
+          <th>Total</th><th></th>
+          <th style="text-align:right">{{ totals.orders }}</th><th style="text-align:right">{{ totals.dishes }}</th>
+          <th style="text-align:right">{{ totals.paid|floatformat:2 }} €</th><th style="text-align:right">{{ totals.cost|floatformat:2 }} €</th>
+          <th style="text-align:right">{{ totals.margin|floatformat:2 }} €</th><th></th>
+        </tr>
+      </tfoot>
+    {% endif %}
+  </table>
+  </div>
+{% endblock %}
