@@ -46,6 +46,8 @@ class OrderApiTests(TestCase):
         self.assertEqual(len(data["items"]), 2)
         self.assertEqual([i["rank"] for i in data["items"]], [1, 2])
         self.assertEqual(data["items"][0]["price_per_meal"], str(Decimal(data["items"][0]["unit_price"]) / 5))
+        self.assertNotIn("price", data["items"][0]["dish"])  # base price = preparation cost: team only
+        self.assertNotIn("price_breakdown", data["items"][0]["dish"])
         self.assertEqual(data["budget"]["meals_per_week"], 10)
         self.assertEqual(data["budget"]["budget_per_meal"], "4.50")
         self.assertEqual((data["menu"]["min_dishes"], data["menu"]["dishes_ordered"]), (4, 0))
@@ -90,8 +92,8 @@ class OrderApiTests(TestCase):
 
     def test_rules(self):
         self.assertEqual(self.order({}).status_code, 400)
-        self.assertEqual(self.order({"curry": 3}).status_code, 400)  # 2 dishes at most
-        self.assertEqual(self.order({"curry": 2, "chili": 1}).status_code, 400)
+        self.assertEqual(self.order({"chili": 4}).status_code, 400)  # 3 dishes at most (15 portions)
+        self.assertEqual(self.order({"curry": 2, "chili": 2}).status_code, 400)
         self.assertEqual(self.order({"curry": 1}, collection_point_id=None).status_code, 400)
         other_point = make_point("Point non livré")
         response = self.order({"curry": 1}, collection_point_id=other_point.id)
@@ -361,6 +363,7 @@ class SeedDemoTests(TestCase):
         call_command("seed_demo", stdout=StringIO())
         call_command("seed_demo", "--reset", stdout=StringIO())  # can be run again
         self.assertTrue(all(d.price == d.computed_price for d in Dish.objects.all()))
+        self.assertTrue(all(d.image_id for d in Dish.objects.all()))  # every demo dish has its photo
         current = WeeklyMenu.current()
         self.assertEqual(current.menu_problems(), [])
         self.assertGreaterEqual(current.dishes_ordered(), current.min_dishes)

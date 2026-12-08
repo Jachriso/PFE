@@ -19,20 +19,12 @@ from .models import (
 )
 
 
-class PriceBreakdownSerializer(serializers.Serializer):
-    """Cost of one portion, computed from the recipe and the price scale."""
-
-    ingredients = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
-    labour = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
-    box = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
-    charges = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
-    computed_price = serializers.DecimalField(max_digits=6, decimal_places=2, allow_null=True)
-
-
 class DishSerializer(serializers.ModelSerializer):
+    """A dish as the student sees it. No price here: the student pays the fixed price of the menu
+    item (WeekItemSerializer.unit_price); the base price and the cost breakdown of the dish are
+    the preparation cost, for the team only (back-office)."""
+
     allergens = AllergenSerializer(many=True, read_only=True)
-    price_per_meal = serializers.DecimalField(max_digits=6, decimal_places=2, read_only=True)
-    price_breakdown = serializers.SerializerMethodField()
     tags = TagSerializer(many=True, read_only=True)
     image_url = serializers.SerializerMethodField()
     provider_name = serializers.CharField(source="provider.name", read_only=True)
@@ -40,20 +32,10 @@ class DishSerializer(serializers.ModelSerializer):
     class Meta:
         model = Dish
         fields = [
-            "id", "name", "description", "image_url", "provider_name", "price", "price_per_meal",
-            "price_breakdown", "portion_grams",
+            "id", "name", "description", "image_url", "provider_name", "portion_grams",
             "calories_kcal", "proteins_g", "ingredients", "is_vegetarian", "is_vegan",
             "contains_pork", "is_halal", "allergens", "tags", "shelf_life_days", "reheating",
         ]
-
-    @extend_schema_field(PriceBreakdownSerializer(allow_null=True))
-    def get_price_breakdown(self, dish):
-        if dish.computed_price is None:
-            return None
-        return {
-            "ingredients": dish.cost_ingredients, "labour": dish.cost_labour, "box": dish.cost_box,
-            "charges": dish.cost_charges, "computed_price": dish.computed_price,
-        }
 
     def get_image_url(self, dish) -> str | None:
         if not dish.image:

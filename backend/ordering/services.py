@@ -150,6 +150,7 @@ def place_order(
             dish=item.dish,
             dish_name=item.dish.name,
             unit_price=item.unit_price,
+            unit_cost=item.unit_cost,
             quantity=quantity,
             slot=slot,
         )

@@ -44,6 +44,9 @@ Trois profils. Chacun a sa page d'accueil et ses onglets. Le blocage est fait pa
   le back-office.
 - Tableau de bord : 4 chiffres clés (commandes, plats et seuil, montant, signalements), production
   par jour de retrait, liste de remise.
+- Listes Commandes (dates de retrait, traiteur, point relais, payé, coût de préparation, écart ;
+  filtres par semaine et par mois) et Étudiants (commandes, portions, payé, coût, écart ; filtre
+  par mois). Exports Excel, CSV et PDF, qui suivent les filtres de la liste.
 - Gestion des comptes, menus, plats, allergènes, traiteurs, points relais, commandes, signalements.
 - Pages éditoriales (À propos, FAQ, mentions légales).
 
@@ -51,7 +54,8 @@ Trois profils. Chacun a sa page d'accueil et ses onglets. Le blocage est fait pa
 
 | Règle | Détail |
 |---|---|
-| Plats | Une dizaine par menu. **2 plats maximum** par étudiant, 5 portions par plat. |
+| Plats | Une dizaine par menu. **3 plats maximum** par étudiant (5, 10 ou 15 portions), 5 portions par plat. |
+| Prix | **Prix fixe** pour tous les plats : 3,30 € le repas, soit 16,50 € / 33 € / 49,50 € pour 5 / 10 / 15 portions (modèle de rentabilité, B52). Réglé dans Catalogue > Barème des prix. Le prix de base de chaque plat (calculé depuis ses ingrédients) est son coût de préparation : l'écart est une marge ou une aide payée par Cabas, visible dans les récaps. |
 | Date limite | 7 jours avant le premier retrait. Vérifiée à l'enregistrement du menu dans le back-office. |
 | Jours de retrait | 2 ou 3 par menu. L'étudiant choisit un jour par plat. Un plat se conserve 3 jours au réfrigérateur. |
 | Paiement | **De démonstration** : aucun service de paiement n'est appelé. Le formulaire carte est vérifié dans le navigateur et n'est jamais envoyé au serveur : aucun numéro de carte en base ni dans les journaux. |
@@ -237,7 +241,7 @@ partie cosinus, avec la même formule.
 
 ```powershell
 cd backend
-python manage.py test                 # 65 tests : rôles, commande, paiement, suivi, recommandation, back-office
+python manage.py test                 # 71 tests : rôles, commande, paiement, suivi, recommandation, back-office
 
 cd frontend
 npm run lint

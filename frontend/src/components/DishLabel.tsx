@@ -1,15 +1,16 @@
 import { AlertTriangle, Minus, Plus, Sparkles, Star } from "lucide-react";
+import { Fragment } from "react";
 
 import type { WeekItem } from "@/api/queries";
 import { Badge } from "@/components/ui/misc";
-import { euros } from "@/lib/format";
+import { euros, toNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type DishLabelProps = {
   item: WeekItem;
   quantity: number;
   onChange?: (quantity: number) => void;
-  /** Max dishes (of 5 portions) the student can still add: 2 a week, and the capacity of the caterer. */
+  /** Max dishes (of 5 portions) the student can still add: 3 a week, and the capacity of the caterer. */
   max?: number;
   readOnly?: boolean;
 };
@@ -26,14 +27,14 @@ function dietBadges(dish: WeekItem["dish"]): string[] {
 /**
  * A recipe of the week: name, price of the dish and of one meal, allergens (always visible,
  * with an icon and their names: legal information), and the button to add it to the cabas.
- * The rest (nutrition, composition, where the price comes from) is folded under "Détails".
+ * The rest (nutrition, composition, the fixed price for 5, 10 or 15 portions) is folded under "Détails".
+ * The student only sees the price they pay: the preparation cost of the dish stays in the back-office.
  */
-export function DishLabel({ item, quantity, onChange, max = 2, readOnly }: DishLabelProps) {
+export function DishLabel({ item, quantity, onChange, max = 3, readOnly }: DishLabelProps) {
   const { dish } = item;
   const soldOut = item.remaining !== null && item.remaining <= 0;
   const disabled = readOnly || !item.compatible || soldOut;
   const titleId = `dish-${item.menu_item_id}`;
-  const breakdown = dish.price_breakdown;
 
   return (
     <article
@@ -121,20 +122,16 @@ export function DishLabel({ item, quantity, onChange, max = 2, readOnly }: DishL
                 <dd className="text-right">{dish.reheating}</dd>
               </>
             )}
-            {breakdown && (
-              <>
-                <dt className="mt-2 font-semibold">Prix d'une portion</dt>
-                <dd />
-                <dt>Ingrédients</dt>
-                <dd className="tabular text-right">{euros(breakdown.ingredients)}</dd>
-                <dt>Travail du traiteur</dt>
-                <dd className="tabular text-right">{euros(breakdown.labour)}</dd>
-                <dt>Boîte</dt>
-                <dd className="tabular text-right">{euros(breakdown.box)}</dd>
-                <dt>Cotisations et frais</dt>
-                <dd className="tabular text-right">{euros(breakdown.charges)}</dd>
-              </>
-            )}
+            <dt className="mt-2 font-semibold">Prix (le même pour tous les plats)</dt>
+            <dd />
+            <dt>Le repas</dt>
+            <dd className="tabular text-right">{euros(item.price_per_meal)}</dd>
+            {[1, 2, 3].map((dishes) => (
+              <Fragment key={dishes}>
+                <dt>{dishes * 5} portions</dt>
+                <dd className="tabular text-right">{euros(dishes * toNumber(item.unit_price))}</dd>
+              </Fragment>
+            ))}
           </dl>
           {dish.ingredients && <p className="mt-2 text-encre-douce">{dish.ingredients}</p>}
         </details>

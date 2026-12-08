@@ -25,7 +25,7 @@ import { compactDay, deadline, euros, longDay, plural, shortDay, timeLeft, toNum
 import { cn } from "@/lib/utils";
 
 /** A student orders whole dishes of 5 portions, 2 at most a week. */
-const MAX_DISHES = 2;
+const MAX_DISHES = 3; // 5, 10 or 15 portions (same rule as MAX_DISHES_PER_WEEK in the API)
 const PORTIONS_PER_DISH = 5;
 /** A dish keeps 3 days in the fridge: reminded when the pickup day is chosen. */
 const FRIDGE_DAYS = 3;

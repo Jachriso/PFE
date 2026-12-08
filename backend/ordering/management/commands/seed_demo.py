@@ -25,11 +25,14 @@ import os
 import random
 from datetime import datetime, time, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 from allauth.account.models import EmailAddress
+from django.core.files.images import ImageFile
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
+from wagtail.images import get_image_model
 from wagtail.models import Page, Site
 
 from accounts.models import StudentProfile, User
@@ -75,6 +78,25 @@ TAGS = [
 
 # name, description, grams, kcal, proteins, diet, allergens, tags, ingredients, reheating
 V, VG, PORK, HALAL = "vegetarian", "vegan", "pork", "halal"
+# Photo of each dish (ordering/demo_images/), shown on the dish card of « Ma semaine ».
+DEMO_IMAGES_DIR = Path(__file__).resolve().parents[2] / "demo_images"
+DISH_IMAGES = {
+    "Pâtes bolognaise": "pates-bolognaise.jpg",
+    "Curry de poulet, riz basmati": "curry-poulet-riz.jpg",
+    "Chili sin carne, riz": "chili-sin-carne.jpg",
+    "Gratin de pâtes aux légumes": "gratin-pates-legumes.jpg",
+    "Curry de pois chiches et épinards, semoule": "curry-pois-chiches-epinards.jpg",
+    "Poulet basquaise, riz": "poulet-basquaise.jpg",
+    "Brandade de cabillaud": "brandade-cabillaud.jpg",
+    "Dal de lentilles corail, riz": "dal-lentilles-corail.jpg",
+    "Mafé de poulet, riz": "mafe-poulet.jpg",
+    "Lasagnes ricotta-épinards": "lasagnes-ricotta-epinards.jpg",
+    "Nouilles sautées au poulet": "nouilles-sautees-poulet.jpg",
+    "Hachis parmentier": "hachis-parmentier.jpg",
+    "Tajine de légumes, semoule": "tajine-legumes.jpg",
+    "Petit salé aux lentilles": "petit-sale-lentilles.jpg",
+}
+
 DISHES = [
     ("Pâtes bolognaise", "Sauce tomate mijotée au bœuf haché, carottes et céleri.", 400, 640, 31,
      {HALAL}, ["gluten", "celeri"], ["pates", "boeuf", "italienne", "reconfortant"],
@@ -245,17 +267,17 @@ PAGES = [
     ("À propos de Cabas", "a-propos",
      "Cabas aide les étudiants à manger des repas complets toute la semaine, sans cuisiner, pour moins de 200 € par mois.",
      "<p>Cabas est né d'un constat de notre questionnaire : la moitié des étudiants interrogés sautent des repas au moins un jour par mois, d'abord par manque de temps et de fatigue, ensuite par manque d'argent.</p>"
-     "<p>Chaque semaine, un traiteur partenaire propose une dizaine de plats, avec ou sans viande. Vous choisissez un ou deux plats de 5 portions, soit 5 ou 10 repas. Les commandes de tous les étudiants sont regroupées et le traiteur cuisine en grande quantité : c'est ce qui permet des prix bas. Il dépose les plats dans un point relais (résidence Crous, maison étudiante), où vous les récupérez.</p>"
+     "<p>Chaque semaine, un traiteur partenaire propose une dizaine de plats, avec ou sans viande. Vous choisissez un, deux ou trois plats de 5 portions, soit 5, 10 ou 15 repas. Les commandes de tous les étudiants sont regroupées et le traiteur cuisine en grande quantité : c'est ce qui permet des prix bas. Il dépose les plats dans un point relais (résidence Crous, maison étudiante), où vous les récupérez.</p>"
      "<p>Cabas est un projet de fin d'études d'élèves ingénieurs de l'ECE Paris (2026-2027).</p>"),
     ("Comment ça marche ?", "comment-ca-marche",
      "Quatre étapes, cinq minutes par semaine.",
      "<ol><li><b>Créez votre profil</b> : régime, allergies, goûts et point relais.</li>"
-     "<li><b>Choisissez vos plats</b> : 2 plats maximum de 5 portions, classés selon vos goûts. Ceux qui ne conviennent pas à votre régime ou à vos allergies sont écartés. Vous choisissez un jour de retrait pour chaque plat.</li>"
+     "<li><b>Choisissez vos plats</b> : 3 plats maximum de 5 portions, classés selon vos goûts. Ceux qui ne conviennent pas à votre régime ou à vos allergies sont écartés. Vous choisissez un jour de retrait pour chaque plat.</li>"
      "<li><b>Payez avant la date limite</b>, 7 jours avant le premier retrait. Vous pouvez annuler jusque-là : vous êtes remboursé. Le traiteur cuisine si au moins 4 plats sont commandés ; sinon la commande est annulée et remboursée.</li>"
      "<li><b>Récupérez vos plats</b> au point relais avec votre code de retrait, le jour choisi. Un plat se conserve 3 jours au réfrigérateur. Notez-les : vos notes améliorent les recommandations.</li></ol>"),
     ("Questions fréquentes", "faq",
      "Les réponses aux questions que l'on nous pose le plus.",
-     "<h3>Combien ça coûte ?</h3><p>Chaque plat a son prix, calculé à partir de ses ingrédients et du temps du traiteur : environ 2,60 à 3,90 € le repas, soit 13 à 20 € le plat de 5 portions. Avec 2 plats par semaine, le mois reste sous 200 €.</p>"
+     "<h3>Combien ça coûte ?</h3><p>Tous les plats ont le même prix : 3,30 € le repas, soit 16,50 € le plat de 5 portions (33 € les 10 portions, 49,50 € les 15). Avec 2 plats par semaine, le mois reste sous 200 €.</p>"
      "<h3>Et si j'ai une allergie ?</h3><p>Déclarez-la dans votre profil : les plats qui contiennent cet allergène ne vous sont plus proposés et ne peuvent pas être commandés. Les 14 allergènes réglementaires sont indiqués sur chaque plat.</p>"
      "<h3>Combien de temps se conservent les plats ?</h3><p>Trois jours au réfrigérateur (0 à 4 °C). C'est pourquoi le traiteur propose 2 ou 3 jours de retrait : vous choisissez le jour de chaque plat.</p>"
      "<h3>Comment payer ?</h3><p>Par carte, au moment de commander. Cette version est une démonstration : le paiement est simulé, aucune somme n'est débitée et aucun numéro de carte n'est enregistré.</p>"
@@ -401,15 +423,33 @@ class Command(BaseCommand):
         )
         dish.allergens.set([allergens[c] for c in allergen_codes])
         dish.tags.set([tags[t] for t in tag_slugs])
+        image = self.dish_image(name)
+        if image:
+            Dish.objects.filter(pk=dish.pk).update(image=image)
+            dish.image = image
         for ingredient_name, quantity in RECIPES[name]:
             DishIngredient.objects.create(
                 dish=dish, ingredient=ingredients[ingredient_name], quantity_per_portion=Decimal(quantity)
             )
         dish.refresh_costs()
-        # Price paid by the student = price computed from the recipe (the team may round it in the back-office).
+        # Base price of the dish (preparation cost paid to the caterer) = price computed from the recipe.
+        # The student pays the fixed price of the price scale (PricingSettings.student_meal_price).
         dish.price = dish.computed_price
         Dish.objects.filter(pk=dish.pk).update(price=dish.price)
         return dish
+
+    def dish_image(self, name):
+        """The photo of a demo dish, in the Wagtail image library. Reused after --reset (not duplicated)."""
+        filename = DISH_IMAGES.get(name)
+        path = DEMO_IMAGES_DIR / filename if filename else None
+        if not path or not path.exists():
+            return None
+        Image = get_image_model()
+        image = Image.objects.filter(title=name).first()
+        if image is None:
+            with path.open("rb") as f:
+                image = Image.objects.create(title=name, file=ImageFile(f, name=filename))
+        return image
 
     def create_user(self, email, password, first_name, last_name, **extra):
         user = User.objects.create_user(email=email, password=password, first_name=first_name,

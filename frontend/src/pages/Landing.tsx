@@ -8,7 +8,7 @@ import { homeOf } from "@/lib/roles";
 const BOXES = ["Curry", "Chili", "Dal", "Mafé", "Bolo", "Gratin", "Nouilles", "Tajine", "Lasagnes", "Brandade"];
 
 const STEPS = [
-  { title: "Choisissez", text: "2 plats maximum, 5 portions chacun." },
+  { title: "Choisissez", text: "3 plats maximum, 5 portions chacun." },
   { title: "Payez", text: "En ligne, une semaine avant le retrait." },
   { title: "Retirez", text: "Au point relais, le jour de votre choix." },
 ];

@@ -115,3 +115,61 @@
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+/* Weekly dashboard (ordering/admin/dashboard.html). */
+.cabas-kpis {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  margin: 1.5rem 0;
+}
+.cabas-kpi {
+  background: var(--w-color-surface-dashboard-panel);
+  border: 1px solid var(--w-color-border-furniture);
+  border-radius: 1rem;
+  padding: 1rem 1.25rem;
+}
+.cabas-kpi strong {
+  display: block;
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.cabas-kpi span {
+  color: var(--w-color-text-meta);
+  font-size: 0.875rem;
+}
+.cabas-section {
+  margin-top: 2.5rem;
+}
+.cabas-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+.cabas-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.cabas-meta {
+  color: var(--w-color-text-meta);
+}
+.cabas-code {
+  font-family: ui-monospace, Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+.cabas-negative {
+  color: #b23a41;
+}
+
+@media print {
+  .sidebar,
+  header,
+  .cabas-actions,
+  .cabas-no-print {
+    display: none !important;
+  }
+}

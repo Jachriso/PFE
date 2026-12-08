@@ -8,10 +8,9 @@ import { deadline, euros, shortDay } from "@/lib/format";
 
 /** Pages of the back-office the administrator uses most, below its address (me.admin_url). */
 const SHORTCUTS = [
+  { label: "Commandes", path: "snippets/ordering/order/" },
+  { label: "Étudiants", path: "snippets/accounts/studentprofile/" },
   { label: "Menus", path: "snippets/ordering/weeklymenu/" },
-  { label: "Comptes", path: "users/" },
-  { label: "Traiteurs", path: "snippets/catalogue/provider/" },
-  { label: "Points relais", path: "snippets/ordering/collectionpoint/" },
   { label: "Signalements", path: "snippets/ordering/issue/" },
 ];
 
@@ -42,9 +41,7 @@ export default function AdminPage() {
     <Page>
       <PageTitle
         intro={
-          data.menu
-            ? `Semaine du ${shortDay(data.menu.week_start)} · commandes jusqu'au ${deadline(data.menu.order_deadline)}`
-            : "Aucun menu publié."
+          data.menu ? `Semaine du ${shortDay(data.menu.week_start)} · jusqu'au ${deadline(data.menu.order_deadline)}` : "Aucun menu publié."
         }
       >
         Administration
@@ -52,7 +49,7 @@ export default function AdminPage() {
 
       <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat value={data.orders_count} label={`commande${data.orders_count > 1 ? "s" : ""} · ${euros(data.revenue_total)}`} />
-        <Stat value={`${data.dishes_ordered} / ${data.min_dishes}`} label={reached ? "plats · seuil atteint" : "plats · seuil non atteint"} />
+        <Stat value={`${data.dishes_ordered} / ${data.min_dishes}`} label={reached ? "plats · seuil atteint" : "plats · seuil"} />
         <Stat value={data.students_count} label={`étudiant${data.students_count > 1 ? "s" : ""}`} />
         <Stat value={data.open_issues_count} label="à traiter" />
       </div>

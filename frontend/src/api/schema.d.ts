@@ -514,6 +514,11 @@ export interface components {
          * @enum {string}
          */
         DietEnum: "none" | "vegetarian" | "vegan" | "no_pork" | "halal";
+        /**
+         * @description A dish as the student sees it. No price here: the student pays the fixed price of the menu
+         *     item (WeekItemSerializer.unit_price); the base price and the cost breakdown of the dish are
+         *     the preparation cost, for the team only (back-office).
+         */
         Dish: {
             readonly id: number;
             /** Nom du plat */
@@ -521,15 +526,6 @@ export interface components {
             description?: string;
             readonly image_url: string | null;
             readonly provider_name: string;
-            /**
-             * Prix du plat de 5 portions (€)
-             * Format: decimal
-             * @description Prix payé par l'étudiant pour 5 repas. Reprenez ou arrondissez le prix calculé ci-dessous.
-             */
-            price: string;
-            /** Format: decimal */
-            readonly price_per_meal: string;
-            readonly price_breakdown: components["schemas"]["PriceBreakdown"] | null;
             /**
              * Portion (g)
              * Format: int64
@@ -883,7 +879,7 @@ export interface components {
             weekly_budget?: string;
             /**
              * Plats Cabas par semaine
-             * @description 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+             * @description 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
              */
             dishes_per_week?: number;
             delivery_mode?: components["schemas"]["DeliveryModeEnum"];
@@ -906,19 +902,6 @@ export interface components {
          * @enum {string}
          */
         PaymentStatusEnum: "pending" | "paid" | "refunded";
-        /** @description Cost of one portion, computed from the recipe and the price scale. */
-        PriceBreakdown: {
-            /** Format: decimal */
-            ingredients: string | null;
-            /** Format: decimal */
-            labour: string | null;
-            /** Format: decimal */
-            box: string | null;
-            /** Format: decimal */
-            charges: string | null;
-            /** Format: decimal */
-            computed_price: string | null;
-        };
         Production: {
             menu: components["schemas"]["Menu"];
             points: components["schemas"]["ProductionPoint"][];
@@ -1158,7 +1141,7 @@ export interface components {
             weekly_budget?: string;
             /**
              * Plats Cabas par semaine
-             * @description 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+             * @description 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
              */
             dishes_per_week?: number;
             readonly meals_per_week: number;
@@ -1196,7 +1179,7 @@ export interface components {
             weekly_budget?: string;
             /**
              * Plats Cabas par semaine
-             * @description 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+             * @description 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
              */
             dishes_per_week?: number;
             delivery_mode?: components["schemas"]["DeliveryModeEnum"];

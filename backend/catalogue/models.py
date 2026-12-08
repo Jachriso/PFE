@@ -21,6 +21,9 @@ from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFi
 
 PORTIONS_PER_DISH = 5  # one order = one dish of 5 portions (5 meals)
 CENT = Decimal("0.01")
+# Fixed price of one meal paid by the student, whatever the dish ("prix de base" of the
+# profitability model, Hypothèses B52: 3,30 € keeps the student under 200 € a month).
+DEFAULT_STUDENT_MEAL_PRICE = Decimal("3.30")
 
 
 class Diet(models.TextChoices):
@@ -144,8 +147,14 @@ class PricingSettings(models.Model):
         "frais de paiement", max_digits=5, decimal_places=4, default=Decimal("0.0250"),
         help_text="Prestataire de paiement (Stripe), environ 2,2 % arrondi à 2,5 %.",
     )
+    student_meal_price = models.DecimalField(
+        "prix fixe d'un repas (€)", max_digits=5, decimal_places=2, default=DEFAULT_STUDENT_MEAL_PRICE,
+        validators=[MinValueValidator(Decimal("0.10"))],
+        help_text="Payé par l'étudiant pour tous les plats. 3,30 € = 16,50 € les 5 portions.",
+    )
 
     panels = [
+        FieldPanel("student_meal_price"),
         FieldRowPanel([FieldPanel("hourly_rate"), FieldPanel("minutes_per_portion")]),
         FieldRowPanel([FieldPanel("fixed_hours_per_week"), FieldPanel("reference_dishes")]),
         FieldRowPanel([FieldPanel("contributions_rate"), FieldPanel("payment_fee_rate")]),
@@ -162,6 +171,17 @@ class PricingSettings(models.Model):
     @classmethod
     def load(cls) -> "PricingSettings":
         return cls.objects.order_by("pk").first() or cls.objects.create()
+
+    def fixed_dish_price(self) -> Decimal:
+        """Fixed price of one dish (5 portions), the same for every dish."""
+        return (self.student_meal_price * PORTIONS_PER_DISH).quantize(CENT, ROUND_HALF_UP)
+
+    def fixed_prices(self) -> list[dict]:
+        """The price grid shown to the team: 5, 10 and 15 portions (1, 2 or 3 dishes)."""
+        return [
+            {"dishes": n, "portions": n * PORTIONS_PER_DISH, "price": self.fixed_dish_price() * n}
+            for n in (1, 2, 3)
+        ]
 
     def labour_per_portion(self) -> Decimal:
         """Work time of one portion, fixed time of the week included, times the hourly rate."""
@@ -255,11 +275,11 @@ class Dish(ClusterableModel):
         verbose_name="photo",
     )
     price = models.DecimalField(
-        "prix du plat de 5 portions (€)",
+        "prix de base du plat, 5 portions (€)",
         max_digits=6,
         decimal_places=2,
         validators=[MinValueValidator(Decimal("0.50"))],
-        help_text="Prix payé par l'étudiant pour 5 repas. Reprenez ou arrondissez le prix calculé ci-dessous.",
+        help_text="Coût de préparation payé au traiteur. L'étudiant paie le prix fixe du barème.",
     )
     # Costs per portion, computed from the recipe and the price scale (see refresh_costs).
     cost_ingredients = models.DecimalField(
@@ -378,6 +398,17 @@ class Dish(ClusterableModel):
     @property
     def price_per_meal(self) -> Decimal:
         return (self.price / PORTIONS_PER_DISH).quantize(CENT, ROUND_HALF_UP)
+
+    def fixed_price(self) -> Decimal:
+        return PricingSettings.load().fixed_dish_price()
+
+    fixed_price.short_description = "prix fixe étudiant (€)"
+
+    def fixed_price_gap(self) -> Decimal:
+        """Fixed price − base price: positive = margin of Cabas, negative = aid paid by Cabas."""
+        return self.fixed_price() - self.price
+
+    fixed_price_gap.short_description = "écart (€)"
 
     def price_breakdown(self, settings: "PricingSettings | None" = None) -> dict | None:
         """Cost of one portion, line by line, and the price of the dish (economic model v5).

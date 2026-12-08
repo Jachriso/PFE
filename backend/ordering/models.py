@@ -5,10 +5,12 @@
    delivered to the points relais of the menu.
 2. Students order before the deadline (Order + OrderLine), one order per student and per week.
    The deadline is 7 days before the first pickup day (ORDER_LEAD_DAYS). They order whole dishes
-   of 5 portions (PORTIONS_PER_DISH), 2 at most (MAX_DISHES_PER_WEEK), choose a pickup day for
+   of 5 portions (PORTIONS_PER_DISH), 3 at most (MAX_DISHES_PER_WEEK), choose a pickup day for
    each dish (2 or 3 days per menu) and pay when they order (demo payment, see
    services.pay_order_demo). A paid order is not changed: it is cancelled (refunded) until the
-   deadline, then placed again.
+   deadline, then placed again. Every dish has the same fixed price for the student
+   (PricingSettings.student_meal_price); the price of the dish itself is its preparation cost,
+   kept on each order line (OrderLine.unit_cost) to show the gap to the team.
 3. After the deadline, the threshold is checked (min_dishes, 4 by default; services.close_menu,
    run by `manage.py close_menus` or services.close_due_menus): reached, the orders go to the
    caterer; not reached, the menu and its orders are cancelled and the payments refunded.
@@ -34,9 +36,9 @@ from wagtail.admin.forms import WagtailAdminModelForm
 from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFieldPanel
 from wagtail.models import Orderable
 
-from catalogue.models import PORTIONS_PER_DISH, Dish, Provider
+from catalogue.models import PORTIONS_PER_DISH, Dish, PricingSettings, Provider
 
-MAX_DISHES_PER_WEEK = 2  # a student orders at most 2 dishes (10 portions) a week
+MAX_DISHES_PER_WEEK = 3  # a student orders 5, 10 or 15 portions a week (profitability model, B60)
 DEFAULT_MIN_DISHES = 4  # below 4 dishes ordered, cooking is not worth it for the caterer (Excel v5)
 ORDER_LEAD_DAYS = 7  # orders close 7 days before the first pickup day (time for the caterer to buy and cook)
 MAX_PICKUP_DAYS = 3  # a menu has 2 or 3 pickup days
@@ -338,7 +340,7 @@ class MenuItem(Orderable):
         decimal_places=2,
         null=True,
         blank=True,
-        help_text="Laisser vide pour utiliser le prix du plat.",
+        help_text="Vide = prix fixe du barème.",
     )
     max_dishes = models.PositiveIntegerField(
         "plats maximum", null=True, blank=True,
@@ -357,8 +359,18 @@ class MenuItem(Orderable):
 
     @property
     def unit_price(self) -> Decimal:
-        """Price of one dish of 5 portions."""
-        return self.price if self.price is not None else self.dish.price
+        """Price paid by the student for one dish of 5 portions: the fixed price of the price
+        scale, unless the team set a price for this week."""
+        if self.price is not None:
+            return self.price
+        if not hasattr(self, "_fixed_price"):
+            self._fixed_price = PricingSettings.load().fixed_dish_price()
+        return self._fixed_price
+
+    @property
+    def unit_cost(self) -> Decimal:
+        """Preparation cost of one dish: the base price of the dish (paid to the caterer)."""
+        return self.dish.price
 
     @property
     def price_per_meal(self) -> Decimal:
@@ -478,6 +490,61 @@ class Order(ClusterableModel):
     def portions(self) -> int:
         return self.dishes * PORTIONS_PER_DISH
 
+    # Columns of the back-office list (Commandes) and of its CSV / Excel / PDF exports.
+
+    def week(self) -> str:
+        return f"{self.menu.week_start:%d/%m/%Y}"
+
+    week.short_description = "semaine du"
+
+    def caterer(self) -> str:
+        return self.menu.provider.name
+
+    caterer.short_description = "traiteur"
+
+    def pickup_days(self) -> str:
+        """Pickup day(s) of the dishes, e.g. « ven. 18/12, mar. 22/12 »."""
+        days = sorted({self.menu.slot_date(line.slot) for line in self.lines.all()})
+        names = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
+        return ", ".join(f"{names[d.weekday()]} {d:%d/%m}" for d in days)
+
+    pickup_days.short_description = "retrait"
+
+    def content(self) -> str:
+        return ", ".join(f"{line.quantity} × {line.dish_name}" for line in self.lines.all())
+
+    content.short_description = "plats"
+
+    def paid(self) -> Decimal:
+        return self.dishes_price
+
+    paid.short_description = "payé (€)"
+
+    def cost(self) -> Decimal:
+        return self.preparation_cost
+
+    cost.short_description = "coût préparation (€)"
+
+    def gap(self) -> Decimal:
+        return self.price_gap
+
+    gap.short_description = "écart (€)"
+
+    @property
+    def dishes_price(self) -> Decimal:
+        """What the student pays for the dishes (delivery fee excluded)."""
+        return sum((line.line_total for line in self.lines.all()), Decimal("0"))
+
+    @property
+    def preparation_cost(self) -> Decimal:
+        """What the dishes cost to prepare (base price of each dish, kept at order time)."""
+        return sum((line.line_cost for line in self.lines.all()), Decimal("0"))
+
+    @property
+    def price_gap(self) -> Decimal:
+        """Paid by the student − preparation cost. Positive: margin of Cabas; negative: aid paid by Cabas."""
+        return self.dishes_price - self.preparation_cost
+
     def recompute_total(self, save: bool = True) -> Decimal:
         lines_total = sum((line.unit_price * line.quantity for line in self.lines.all()), Decimal("0"))
         self.total = (lines_total + (self.delivery_fee or 0)).quantize(Decimal("0.01"))
@@ -542,6 +609,9 @@ class OrderLine(models.Model):
     dish = models.ForeignKey(Dish, on_delete=models.PROTECT, related_name="order_lines", editable=False)
     dish_name = models.CharField(max_length=120, editable=False)
     unit_price = models.DecimalField(max_digits=6, decimal_places=2, editable=False)
+    unit_cost = models.DecimalField(
+        "coût de préparation d'un plat (€)", max_digits=6, decimal_places=2, null=True, editable=False
+    )
     quantity = models.PositiveSmallIntegerField(
         "plats (de 5 portions)", validators=[MinValueValidator(1), MaxValueValidator(MAX_DISHES_PER_WEEK)]
     )
@@ -593,8 +663,11 @@ class OrderLine(models.Model):
             self.dish = self.menu_item.dish
             self.dish_name = self.menu_item.dish.name
             self.unit_price = self.menu_item.unit_price
+            self.unit_cost = self.menu_item.unit_cost
         if self.unit_price is None:
             self.unit_price = self.menu_item.unit_price
+        if self.unit_cost is None:
+            self.unit_cost = self.menu_item.unit_cost
         if not self.dish_name:
             self.dish_name = self.menu_item.dish.name
         super().save(*args, **kwargs)
@@ -602,6 +675,10 @@ class OrderLine(models.Model):
     @property
     def line_total(self) -> Decimal:
         return self.unit_price * self.quantity
+
+    @property
+    def line_cost(self) -> Decimal:
+        return (self.unit_cost if self.unit_cost is not None else self.unit_price) * self.quantity
 
 
 class Rating(models.Model):

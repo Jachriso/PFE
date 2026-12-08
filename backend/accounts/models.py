@@ -94,8 +94,8 @@ class StudentProfile(models.Model):
     dishes_per_week = models.PositiveSmallIntegerField(
         "plats Cabas par semaine",
         default=2,
-        validators=[MinValueValidator(1), MaxValueValidator(2)],
-        help_text="1 ou 2 plats de 5 portions, soit 5 ou 10 repas.",
+        validators=[MinValueValidator(1), MaxValueValidator(3)],
+        help_text="1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.",
     )
     delivery_mode = models.CharField(
         "mode de remise préféré", max_length=20, choices=DeliveryMode.choices, default=DeliveryMode.PICKUP
@@ -159,6 +159,56 @@ class StudentProfile(models.Model):
     def budget_per_meal(self) -> Decimal:
         """Weekly budget ÷ meals Cabas (e.g. 40 € ÷ (2 plats × 5) = 4,00 € par repas)."""
         return (self.weekly_budget / self.meals_per_week).quantize(Decimal("0.01"))
+
+    # Columns of the back-office list (Étudiants) and of its exports: active orders, all weeks, or
+    # one month when the list is filtered by month (totals_month = "2026-12", set by the list).
+
+    totals_month = ""
+
+    def order_totals(self) -> dict:
+        if getattr(self, "_order_totals_month", None) != self.totals_month:
+            from ordering.filters import month_lookup
+            from ordering.models import Order
+
+            orders = list(
+                Order.objects.filter(
+                    student_id=self.user_id, status=Order.Status.CONFIRMED,
+                    **month_lookup("menu__", self.totals_month),
+                ).prefetch_related("lines")
+            )
+            self._order_totals_month = self.totals_month
+            paid = sum((o.dishes_price for o in orders), Decimal("0"))
+            cost = sum((o.preparation_cost for o in orders), Decimal("0"))
+            self._order_totals = {
+                "orders": len(orders), "portions": sum(o.portions for o in orders),
+                "paid": paid, "cost": cost, "gap": paid - cost,
+            }
+        return self._order_totals
+
+    def orders_count(self) -> int:
+        return self.order_totals()["orders"]
+
+    orders_count.short_description = "commandes"
+
+    def portions_ordered(self) -> int:
+        return self.order_totals()["portions"]
+
+    portions_ordered.short_description = "portions"
+
+    def paid(self) -> Decimal:
+        return self.order_totals()["paid"]
+
+    paid.short_description = "payé (€)"
+
+    def cost(self) -> Decimal:
+        return self.order_totals()["cost"]
+
+    cost.short_description = "coût préparation (€)"
+
+    def gap(self) -> Decimal:
+        return self.order_totals()["gap"]
+
+    gap.short_description = "écart (€)"
 
     @property
     def full_address(self) -> str:

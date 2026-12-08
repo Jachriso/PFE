@@ -670,7 +670,7 @@ components:
           type: integer
         quantity:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           description: Plats de 5 portions.
         slot:
@@ -689,7 +689,7 @@ components:
           type: integer
         quantity:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           description: Plats de 5 portions.
         slot:
@@ -860,6 +860,10 @@ components:
         * `halal` - Halal
     Dish:
       type: object
+      description: |-
+        A dish as the student sees it. No price here: the student pays the fixed price of the menu
+        item (WeekItemSerializer.unit_price); the base price and the cost breakdown of the dish are
+        the preparation cost, for the team only (back-office).
       properties:
         id:
           type: integer
@@ -876,23 +880,6 @@ components:
           readOnly: true
         provider_name:
           type: string
-          readOnly: true
-        price:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          title: Prix du plat de 5 portions (€)
-          description: Prix payé par l'étudiant pour 5 repas. Reprenez ou arrondissez
-            le prix calculé ci-dessous.
-        price_per_meal:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          readOnly: true
-        price_breakdown:
-          allOf:
-          - $ref: '#/components/schemas/PriceBreakdown'
-          nullable: true
           readOnly: true
         portion_grams:
           type: integer
@@ -956,9 +943,6 @@ components:
       - id
       - image_url
       - name
-      - price
-      - price_breakdown
-      - price_per_meal
       - provider_name
       - tags
     DistributionGroup:
@@ -1453,7 +1437,7 @@ components:
           readOnly: true
         quantity:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           title: Plats (de 5 portions)
         slot:
@@ -1622,10 +1606,10 @@ components:
           title: Budget par semaine (€)
         dishes_per_week:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           title: Plats Cabas par semaine
-          description: 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+          description: 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
         delivery_mode:
           $ref: '#/components/schemas/DeliveryModeEnum'
         collection_point:
@@ -1663,41 +1647,6 @@ components:
         * `pending` - À régler
         * `paid` - Payée
         * `refunded` - Remboursée
-    PriceBreakdown:
-      type: object
-      description: Cost of one portion, computed from the recipe and the price scale.
-      properties:
-        ingredients:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          nullable: true
-        labour:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          nullable: true
-        box:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          nullable: true
-        charges:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          nullable: true
-        computed_price:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,4}(?:\.\d{0,2})?$
-          nullable: true
-      required:
-      - box
-      - charges
-      - computed_price
-      - ingredients
-      - labour
     Production:
       type: object
       properties:
@@ -2224,10 +2173,10 @@ components:
           title: Budget par semaine (€)
         dishes_per_week:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           title: Plats Cabas par semaine
-          description: 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+          description: 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
         meals_per_week:
           type: integer
           readOnly: true
@@ -2305,10 +2254,10 @@ components:
           title: Budget par semaine (€)
         dishes_per_week:
           type: integer
-          maximum: 2
+          maximum: 3
           minimum: 1
           title: Plats Cabas par semaine
-          description: 1 ou 2 plats de 5 portions, soit 5 ou 10 repas.
+          description: 1, 2 ou 3 plats de 5 portions, soit 5, 10 ou 15 repas.
         delivery_mode:
           $ref: '#/components/schemas/DeliveryModeEnum'
         collection_point:

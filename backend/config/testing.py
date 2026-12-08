@@ -39,8 +39,13 @@ def make_point(name="Point test"):
     )
 
 
-def make_menu(provider, dishes, *, open=True, delivered=False, caps=None, week_offset=0, points=(), slots=2):
+def make_menu(provider, dishes, *, open=True, delivered=False, caps=None, week_offset=0, points=(), slots=2,
+              fixed_price=False):
     """A published menu. Prices of the dishes are for a dish of 5 portions; caps in dishes.
+
+    By default each dish is sold at its own price (price of the week = base price of the dish), so
+    that the tests of the budget rules have different prices. fixed_price=True: the fixed price of
+    the price scale, as in production.
 
     Orders close 7 days before the first pickup day (rule of the back-office); 2 pickup days
     3 days apart, a third one 2 days later with slots=3.
@@ -68,7 +73,9 @@ def make_menu(provider, dishes, *, open=True, delivered=False, caps=None, week_o
     menu.save()  # ParentalManyToManyField: saved with the menu
     items = {}
     for position, (key, d) in enumerate(dishes.items()):
-        items[key] = MenuItem.objects.create(menu=menu, dish=d, sort_order=position, max_dishes=caps.get(key))
+        items[key] = MenuItem.objects.create(
+            menu=menu, dish=d, sort_order=position, max_dishes=caps.get(key), price=None if fixed_price else d.price
+        )
     return menu, items
 
 

@@ -1,22 +1,5 @@
 {% extends "wagtailadmin/generic/base.html" %}
-
-{% block extra_css %}
-  {{ block.super }}
-  <style>
-    .cabas-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
-    .cabas-kpi { background: var(--w-color-surface-dashboard-panel); border: 1px solid var(--w-color-border-furniture); border-radius: 1rem; padding: 1rem 1.25rem; }
-    .cabas-kpi strong { display: block; font-size: 1.75rem; line-height: 1.2; }
-    .cabas-kpi span { color: var(--w-color-text-meta); font-size: .875rem; }
-    .cabas-section { margin-top: 2.5rem; }
-    .cabas-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 1rem 0; }
-    .cabas-num { text-align: right; font-variant-numeric: tabular-nums; }
-    .cabas-meta { color: var(--w-color-text-meta); }
-    .cabas-code { font-family: ui-monospace, Consolas, monospace; letter-spacing: .08em; }
-    @media print {
-      .sidebar, header, .cabas-actions, .cabas-no-print { display: none !important; }
-    }
-  </style>
-{% endblock %}
+{% load cabas_admin %}
 
 {% block main_content %}
   <form method="get" class="cabas-actions">
@@ -31,6 +14,7 @@
       <a class="button" href="{% url 'cabas_export' menu.pk %}?kind=production">Production (CSV)</a>
       <a class="button button-secondary" href="{% url 'cabas_export' menu.pk %}?kind=distribution">Remise (CSV)</a>
       <button type="button" class="button button-secondary" onclick="window.print()">Imprimer</button>
+      <a class="button button-secondary" href="{% url 'wagtailsnippets_ordering_order:list' %}?menu={{ menu.pk }}">Commandes (PDF, Excel, CSV)</a>
     {% endif %}
   </form>
 
@@ -41,12 +25,14 @@
       <strong>{{ menu.get_status_display }}</strong> · {{ menu.provider }} ·
       commandes jusqu'au {{ menu.order_deadline|date:"j F à H\hi" }} ·
       retraits {% for slot in menu.slots %}{{ slot.date|date:"D j/m" }}{% if not forloop.last %}, {% endif %}{% endfor %}
+      · prix fixe {% for p in prices %}{{ p.price|euros }}{% if not forloop.last %} / {% endif %}{% endfor %} (5 / 10 / 15 portions)
     </p>
 
     <div class="cabas-kpis">
       <div class="cabas-kpi"><strong>{{ summary.orders_count }}</strong><span>commandes</span></div>
       <div class="cabas-kpi"><strong>{{ summary.dishes_total }} / {{ summary.min_dishes }}</strong><span>plats · seuil {% if summary.threshold_reached %}atteint{% else %}non atteint{% endif %}</span></div>
-      <div class="cabas-kpi"><strong>{{ summary.revenue_total|floatformat:2 }} €</strong><span>montant</span></div>
+      <div class="cabas-kpi"><strong>{{ paid|euros }}</strong><span>payé · coût {{ cost|euros }}</span></div>
+      <div class="cabas-kpi"><strong{% if gap < 0 %} class="cabas-negative"{% endif %}>{{ gap|euros }}</strong><span>{% if gap < 0 %}aide Cabas{% else %}marge Cabas{% endif %}</span></div>
       <div class="cabas-kpi"><strong>{{ open_issues_count }}</strong><span>signalements à traiter</span></div>
     </div>
 
